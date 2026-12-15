@@ -1,0 +1,15 @@
+
+[[rules]]
+rule_id = "SURICATA-001"
+name = "Suricata signature alert"
+description = "Suricata detected an event matching a configured IDS signature."
+source = "suricata"
+event_type = "alert"
+category = "signature"
+enabled = true
+require_signature = true
+
+[rules.severity_map]
+"1" = "high"
+"2" = "medium"
+"3" = "low"

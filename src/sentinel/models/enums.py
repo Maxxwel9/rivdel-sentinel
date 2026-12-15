@@ -32,3 +32,20 @@ class TransportProtocol(StrEnum):
     ICMPV6 = "icmpv6"
     OTHER = "other"
 
+
+class DetectionSeverity(StrEnum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    CRITICAL = "critical"
+
+
+class DetectionCategory(StrEnum):
+    SIGNATURE = "signature"
+    NETWORK_BEHAVIOR = "network_behavior"
+    THREAT_INTELLIGENCE = "threat_intelligence"
+    POLICY_VIOLATION = "policy_violation"
+
+class CorrelationMethod(StrEnum):
+    COMMUNITY_ID = "community_id"
+    NETWORK_TUPLE = "network_tuple"
