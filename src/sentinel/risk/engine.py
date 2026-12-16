@@ -7,6 +7,7 @@ from sentinel.risk.models import (
     RiskFactorStatus,
 )
 from sentinel.risk.scoring import RiskScoringConfig, calculate_risk
+from sentinel.risk.zeek_behavior import ZeekBehaviorAnalyzer
 
 
 class RiskAssessmentError(ValueError):
@@ -26,11 +27,31 @@ class RiskEngine:
     def __init__(
         self,
         config: RiskScoringConfig | None = None,
+        zeek_analyzer: ZeekBehaviorAnalyzer | None = None,
     ) -> None:
         self.config = config or RiskScoringConfig()
+        self.zeek_analyzer = zeek_analyzer or ZeekBehaviorAnalyzer()
 
-    def assess(self, activity: CorrelatedActivity) -> RiskAssessment:
-        """Assess network risk using findings attached to a correlated activity."""
+    def assess(
+        self,
+        activity: CorrelatedActivity,
+        threat_intel_factor: RiskFactorInput | None = None,
+    ) -> RiskAssessment:
+        """Assess activity using local evidence and optional TI enrichment."""
+
+        if threat_intel_factor is None:
+            threat_intel_factor = RiskFactorInput(
+                factor=RiskFactor.THREAT_INTELLIGENCE,
+                status=RiskFactorStatus.UNKNOWN,
+                explanation=(
+                    "Threat Intelligence enrichment was not provided."
+                ),
+            )
+        elif threat_intel_factor.factor != RiskFactor.THREAT_INTELLIGENCE:
+            raise ValueError(
+                "threat_intel_factor must contain the "
+                "THREAT_INTELLIGENCE risk factor"
+            )
 
         suricata_findings = [
             finding
@@ -38,18 +59,48 @@ class RiskEngine:
             if finding.event_source == EventSource.SURICATA
         ]
 
-        if not suricata_findings:
+        factors = [
+            self._build_suricata_factor(suricata_findings),
+            threat_intel_factor,
+            self.zeek_analyzer.analyze(activity),
+            RiskFactorInput(
+                factor=RiskFactor.REPEAT_EVENTS,
+                status=RiskFactorStatus.UNKNOWN,
+                explanation=(
+                    "Historical repeat-event analysis is not implemented yet."
+                ),
+            ),
+        ]
+
+        try:
+            return calculate_risk(
+                activity_id=activity.activity_id,
+                factors=factors,
+                config=self.config,
+            )
+        except ValueError as exc:
             raise RiskAssessmentError(
-                "Cannot assess activity: no Suricata findings are available "
-                "and no other risk factors have been implemented yet"
+                "Cannot assess activity: no risk factors have sufficient "
+                "available evidence"
+            ) from exc
+
+    @classmethod
+    def _build_suricata_factor(
+        cls,
+        findings: list[DetectionFinding],
+    ) -> RiskFactorInput:
+        if not findings:
+            return RiskFactorInput(
+                factor=RiskFactor.SURICATA_SEVERITY,
+                status=RiskFactorStatus.UNKNOWN,
+                explanation=(
+                    "No Suricata findings are attached to this activity."
+                ),
             )
 
         scored_findings = [
-            (
-                self._score_finding(finding),
-                finding,
-            )
-            for finding in suricata_findings
+            (cls._score_finding(finding), finding)
+            for finding in findings
         ]
 
         highest_score, highest_finding = max(
@@ -62,7 +113,7 @@ class RiskEngine:
             "selected_rule_id": highest_finding.rule_id,
             "selected_severity": str(highest_finding.severity),
             "selected_confidence": highest_finding.confidence,
-            "suricata_findings_count": len(suricata_findings),
+            "suricata_findings_count": len(findings),
             "findings": [
                 {
                     "finding_id": str(finding.finding_id),
@@ -76,40 +127,17 @@ class RiskEngine:
             ],
         }
 
-        factors = [
-            RiskFactorInput(
-                factor=RiskFactor.SURICATA_SEVERITY,
-                score=highest_score,
-                status=RiskFactorStatus.AVAILABLE,
-                explanation=(
-                    f"{len(suricata_findings)} Suricata finding(s) available. "
-                    f"Highest effective score: {highest_score:.2f}, based on "
-                    f"{highest_finding.severity} severity and "
-                    f"{highest_finding.confidence:.2f} confidence."
-                ),
-                evidence=evidence,
+        return RiskFactorInput(
+            factor=RiskFactor.SURICATA_SEVERITY,
+            score=highest_score,
+            status=RiskFactorStatus.AVAILABLE,
+            explanation=(
+                f"{len(findings)} Suricata finding(s) available. "
+                f"Highest effective score: {highest_score:.2f}, based on "
+                f"{highest_finding.severity} severity and "
+                f"{highest_finding.confidence:.2f} confidence."
             ),
-            RiskFactorInput(
-                factor=RiskFactor.THREAT_INTELLIGENCE,
-                status=RiskFactorStatus.UNKNOWN,
-                explanation="Threat Intelligence enrichment is not implemented yet.",
-            ),
-            RiskFactorInput(
-                factor=RiskFactor.ZEEK_BEHAVIOR,
-                status=RiskFactorStatus.UNKNOWN,
-                explanation="Zeek behavioral analysis is not implemented yet.",
-            ),
-            RiskFactorInput(
-                factor=RiskFactor.REPEAT_EVENTS,
-                status=RiskFactorStatus.UNKNOWN,
-                explanation="Historical repeat-event analysis is not implemented yet.",
-            ),
-        ]
-
-        return calculate_risk(
-            activity_id=activity.activity_id,
-            factors=factors,
-            config=self.config,
+            evidence=evidence,
         )
 
     @classmethod

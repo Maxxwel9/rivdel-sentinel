@@ -21,6 +21,7 @@ from sentinel.risk import (
 
 def make_activity(
     findings: list[DetectionFinding] | None = None,
+    conn_state: str | None = None,
 ) -> CorrelatedActivity:
     observed_at = datetime.now(UTC)
 
@@ -31,10 +32,16 @@ def make_activity(
         signature="ET TEST Suspicious activity",
         severity=1,
     )
+
+    zeek_metadata = {}
+    if conn_state is not None:
+        zeek_metadata["zeek"] = {"conn_state": conn_state}
+
     zeek_event = NormalizedEvent(
         source=EventSource.ZEEK,
         event_type=EventType.NETWORK_CONNECTION,
         observed_at=observed_at,
+        metadata=zeek_metadata,
     )
 
     return CorrelatedActivity(
@@ -66,6 +73,14 @@ def make_finding(
     )
 
 
+def get_factor(result, factor_name: RiskFactor):
+    return next(
+        factor
+        for factor in result.factors
+        if factor.factor == factor_name
+    )
+
+
 def test_risk_engine_assesses_suricata_finding():
     activity = make_activity()
     finding = make_finding(activity.events[0].event_id)
@@ -78,14 +93,16 @@ def test_risk_engine_assesses_suricata_finding():
     assert result.risk_level == RiskLevel.CRITICAL
     assert result.data_completeness == 0.35
 
-    suricata_factor = next(
-        factor
-        for factor in result.factors
-        if factor.factor == RiskFactor.SURICATA_SEVERITY
+    suricata_factor = get_factor(
+        result,
+        RiskFactor.SURICATA_SEVERITY,
     )
     assert suricata_factor.status == RiskFactorStatus.AVAILABLE
     assert suricata_factor.score == 75
     assert suricata_factor.contribution == 75
+
+    zeek_factor = get_factor(result, RiskFactor.ZEEK_BEHAVIOR)
+    assert zeek_factor.status == RiskFactorStatus.UNKNOWN
 
 
 def test_confidence_adjusts_severity_score():
@@ -123,11 +140,7 @@ def test_highest_effective_score_is_selected_and_all_evidence_preserved():
 
     assert result.risk_score == 80
 
-    factor = next(
-        factor
-        for factor in result.factors
-        if factor.factor == RiskFactor.SURICATA_SEVERITY
-    )
+    factor = get_factor(result, RiskFactor.SURICATA_SEVERITY)
     assert factor.evidence["suricata_findings_count"] == 2
     assert len(factor.evidence["findings"]) == 2
 
@@ -140,12 +153,84 @@ def test_zeek_finding_does_not_count_as_suricata_severity():
     )
     activity = activity.model_copy(update={"findings": [finding]})
 
-    with pytest.raises(RiskAssessmentError, match="no Suricata findings"):
+    with pytest.raises(
+        RiskAssessmentError,
+        match="no risk factors have sufficient",
+    ):
         RiskEngine().assess(activity)
 
 
-def test_activity_without_findings_does_not_receive_zero_risk():
+def test_activity_without_available_factors_does_not_receive_zero_risk():
     activity = make_activity()
 
-    with pytest.raises(RiskAssessmentError, match="no Suricata findings"):
+    with pytest.raises(
+        RiskAssessmentError,
+        match="no risk factors have sufficient",
+    ):
+        RiskEngine().assess(activity)
+
+
+def test_risk_engine_assesses_zeek_without_suricata_finding():
+    activity = make_activity(conn_state="S0")
+
+    result = RiskEngine().assess(activity)
+
+    assert result.risk_score == 30
+    assert result.risk_level == RiskLevel.MEDIUM
+    assert result.data_completeness == 0.20
+
+    suricata_factor = get_factor(
+        result,
+        RiskFactor.SURICATA_SEVERITY,
+    )
+    assert suricata_factor.status == RiskFactorStatus.UNKNOWN
+
+    zeek_factor = get_factor(result, RiskFactor.ZEEK_BEHAVIOR)
+    assert zeek_factor.status == RiskFactorStatus.AVAILABLE
+    assert zeek_factor.score == 30
+    assert zeek_factor.contribution == 30
+
+
+def test_risk_engine_combines_suricata_and_zeek_factors():
+    activity = make_activity(conn_state="S0")
+    finding = make_finding(activity.events[0].event_id)
+    activity = activity.model_copy(update={"findings": [finding]})
+
+    result = RiskEngine().assess(activity)
+
+    assert result.risk_score == 58.64
+    assert result.risk_level == RiskLevel.HIGH
+    assert result.data_completeness == 0.55
+
+    suricata_factor = get_factor(
+        result,
+        RiskFactor.SURICATA_SEVERITY,
+    )
+    zeek_factor = get_factor(result, RiskFactor.ZEEK_BEHAVIOR)
+
+    assert suricata_factor.status == RiskFactorStatus.AVAILABLE
+    assert zeek_factor.status == RiskFactorStatus.AVAILABLE
+
+
+def test_normal_zeek_connection_can_produce_zero_behavioral_risk():
+    activity = make_activity(conn_state="SF")
+
+    result = RiskEngine().assess(activity)
+
+    assert result.risk_score == 0
+    assert result.risk_level == RiskLevel.LOW
+    assert result.data_completeness == 0.20
+
+    zeek_factor = get_factor(result, RiskFactor.ZEEK_BEHAVIOR)
+    assert zeek_factor.status == RiskFactorStatus.AVAILABLE
+    assert zeek_factor.score == 0
+
+
+def test_unsupported_zeek_state_without_suricata_is_insufficient():
+    activity = make_activity(conn_state="UNKNOWN")
+
+    with pytest.raises(
+        RiskAssessmentError,
+        match="no risk factors have sufficient",
+    ):
         RiskEngine().assess(activity)

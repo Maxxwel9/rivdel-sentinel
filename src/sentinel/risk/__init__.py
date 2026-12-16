@@ -8,6 +8,8 @@ from sentinel.risk.models import (
     RiskLevel,
 )
 from sentinel.risk.scoring import RiskScoringConfig, calculate_risk
+from sentinel.risk.threat_intel import ThreatIntelAnalyzer
+from sentinel.risk.zeek_behavior import ZeekBehaviorAnalyzer
 
 __all__ = [
     "RiskAssessment",
@@ -19,5 +21,7 @@ __all__ = [
     "RiskFactorStatus",
     "RiskLevel",
     "RiskScoringConfig",
+    "ThreatIntelAnalyzer",
+    "ZeekBehaviorAnalyzer",
     "calculate_risk",
 ]

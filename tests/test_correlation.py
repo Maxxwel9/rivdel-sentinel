@@ -326,3 +326,78 @@ def test_correlation_engine_finds_multiple_independent_pairs():
     assert frozenset(
         [alert_two.event_id, connection_two.event_id]
     ) in correlated_ids
+
+
+def test_correlation_engine_rejects_different_source_ip():
+    alert = make_suricata_alert(src_ip="192.0.2.10")
+    connection = make_zeek_connection(src_ip="192.0.2.11")
+
+    assert CorrelationEngine().correlate([alert, connection]) == []
+
+
+def test_correlation_engine_rejects_different_destination_ip():
+    alert = make_suricata_alert(dst_ip="198.51.100.20")
+    connection = make_zeek_connection(dst_ip="198.51.100.21")
+
+    assert CorrelationEngine().correlate([alert, connection]) == []
+
+
+def test_correlation_engine_rejects_match_on_only_one_ip():
+    alert = make_suricata_alert(
+        src_ip="192.0.2.10",
+        dst_ip="198.51.100.20",
+        src_port=54321,
+        dst_port=443,
+    )
+    connection = make_zeek_connection(
+        src_ip="192.0.2.10",
+        dst_ip="203.0.113.50",
+        src_port=54322,
+        dst_port=80,
+    )
+
+    assert CorrelationEngine().correlate([alert, connection]) == []
+
+
+def test_correlation_engine_returns_all_matching_pairs_for_same_tuple():
+    alert = make_suricata_alert()
+    first_connection = make_zeek_connection()
+    second_connection = make_zeek_connection(
+        observed_at=first_connection.observed_at + timedelta(seconds=2)
+    )
+
+    activities = CorrelationEngine().correlate(
+        [alert, first_connection, second_connection]
+    )
+
+    assert len(activities) == 2
+
+    correlated_pairs = {
+        frozenset(event.event_id for event in activity.events)
+        for activity in activities
+    }
+
+    assert frozenset([alert.event_id, first_connection.event_id]) in correlated_pairs
+    assert frozenset([alert.event_id, second_connection.event_id]) in correlated_pairs
+
+
+def test_correlation_engine_keeps_distinct_alerts_with_same_tuple():
+    first_alert = make_suricata_alert()
+    second_alert = make_suricata_alert(
+        observed_at=first_alert.observed_at + timedelta(seconds=1)
+    )
+    connection = make_zeek_connection()
+
+    activities = CorrelationEngine().correlate(
+        [first_alert, second_alert, connection]
+    )
+
+    assert len(activities) == 2
+
+    correlated_pairs = {
+        frozenset(event.event_id for event in activity.events)
+        for activity in activities
+    }
+
+    assert frozenset([first_alert.event_id, connection.event_id]) in correlated_pairs
+    assert frozenset([second_alert.event_id, connection.event_id]) in correlated_pairs

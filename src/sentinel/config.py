@@ -1,8 +1,7 @@
-
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -28,6 +27,31 @@ class Settings(BaseSettings):
 
     correlation_window_seconds: int = Field(default=300, ge=1)
 
+    abuseipdb_enabled: bool = False
+    abuseipdb_api_key: SecretStr | None = Field(default=None, repr=False)
+    abuseipdb_max_age_days: int = Field(default=30, ge=1, le=365)
+    abuseipdb_timeout_seconds: float = Field(default=10.0, gt=0, le=120)
+    abuseipdb_cache_ttl_seconds: int = Field(default=3600, ge=0, le=604800)
+    abuseipdb_max_concurrent_requests: int = Field(default=5, ge=1, le=100)
+    abuseipdb_rate_limit_fallback_seconds: int = Field(
+        default=60, ge=1, le=86400
+    )
+
+    @field_validator("abuseipdb_api_key", mode="before")
+    @classmethod
+    def normalize_abuseipdb_api_key(cls, value):
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @model_validator(mode="after")
+    def validate_abuseipdb_configuration(self) -> "Settings":
+        if self.abuseipdb_enabled and self.abuseipdb_api_key is None:
+            raise ValueError(
+                "ABUSEIPDB_ENABLED is true but ABUSEIPDB_API_KEY is not set"
+            )
+        return self
+
     def prepare_directories(self) -> None:
         """Create application directories if they do not exist."""
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -38,4 +62,3 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     """Return cached application settings."""
     return Settings()
-
