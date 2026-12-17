@@ -1,10 +1,19 @@
 from collections.abc import Iterable
+from uuid import UUID
 
 from sentinel.correlation import CorrelationEngine, attach_findings
 from sentinel.detection import DetectionEngine
-from sentinel.models import NormalizedEvent
+from sentinel.models import (
+    BehavioralActivity,
+    CorrelatedActivity,
+    DetectionCategory,
+    DetectionFinding,
+    EventSource,
+    NormalizedEvent,
+)
 from sentinel.pipeline.models import (
     ActivityAnalysis,
+    AnalyzableActivity,
     PipelineError,
     PipelineResult,
 )
@@ -16,6 +25,167 @@ from sentinel.risk import (
     RiskFactorStatus,
     ThreatIntelAnalyzer,
 )
+
+
+def _finding_event_ids(finding: DetectionFinding) -> set[UUID]:
+    """Return all event IDs represented by a finding."""
+    event_ids = {finding.event_id}
+    evidence_ids = finding.evidence.get("event_ids", [])
+
+    if isinstance(evidence_ids, (list, tuple, set)):
+        for value in evidence_ids:
+            try:
+                event_ids.add(UUID(str(value)))
+            except (TypeError, ValueError, AttributeError):
+                continue
+
+    return event_ids
+
+
+def _is_behavioral_finding(finding: DetectionFinding) -> bool:
+    return (
+        finding.event_source == EventSource.ZEEK
+        and finding.category == DetectionCategory.NETWORK_BEHAVIOR
+    )
+
+
+def _group_behavioral_findings(
+    findings: Iterable[DetectionFinding],
+) -> list[list[DetectionFinding]]:
+    """Build connected components using overlapping event ID sets."""
+    components: list[tuple[set[UUID], list[DetectionFinding]]] = []
+
+    seen_finding_ids: set[UUID] = set()
+
+    for finding in findings:
+        if finding.finding_id in seen_finding_ids:
+            continue
+
+        seen_finding_ids.add(finding.finding_id)
+        event_ids = _finding_event_ids(finding)
+
+        matching_indexes = [
+            index
+            for index, (component_ids, _) in enumerate(components)
+            if component_ids.intersection(event_ids)
+        ]
+
+        if not matching_indexes:
+            components.append((event_ids, [finding]))
+            continue
+
+        first_index = matching_indexes[0]
+        merged_ids = set(event_ids)
+        merged_findings = [finding]
+
+        for index in reversed(matching_indexes):
+            component_ids, component_findings = components.pop(index)
+            merged_ids.update(component_ids)
+            merged_findings.extend(component_findings)
+
+        components.insert(
+            min(first_index, len(components)),
+            (merged_ids, merged_findings),
+        )
+
+    return [component_findings for _, component_findings in components]
+
+
+def _build_activity_set(
+    events: list[NormalizedEvent],
+    findings: list[DetectionFinding],
+    correlated_activities: list[CorrelatedActivity],
+) -> list[AnalyzableActivity]:
+    """Assign each behavioral finding to one activity at most."""
+    event_by_id = {event.event_id: event for event in events}
+
+    correlated_event_ids = [
+        {event.event_id for event in activity.events} for activity in correlated_activities
+    ]
+
+    ordinary_findings = [finding for finding in findings if not _is_behavioral_finding(finding)]
+
+    enriched_correlations = attach_findings(
+        correlated_activities,
+        ordinary_findings,
+    )
+
+    findings_by_correlation: dict[int, dict[UUID, DetectionFinding]] = {
+        index: {finding.finding_id: finding for finding in activity.findings}
+        for index, activity in enumerate(enriched_correlations)
+    }
+
+    behavioral_activities: list[BehavioralActivity] = []
+
+    for group in _group_behavioral_findings(
+        finding for finding in findings if _is_behavioral_finding(finding)
+    ):
+        group_event_ids = set().union(*(_finding_event_ids(finding) for finding in group))
+
+        available_event_ids = group_event_ids.intersection(event_by_id)
+
+        # A standalone behavioral activity needs at least two actual events.
+        # Every finding's primary event must also be present.
+        # Events from multiple correlations must not be merged into a
+        # separate behavioral activity.
+        overlapping_correlations = [
+            activity_event_ids.intersection(available_event_ids)
+            for activity_event_ids in correlated_event_ids
+            if activity_event_ids.intersection(available_event_ids)
+        ]
+
+        can_build_standalone = (
+            len(available_event_ids) >= 2
+            and all(finding.event_id in available_event_ids for finding in group)
+            and len(overlapping_correlations) <= 1
+        )
+
+        owners = [
+            index
+            for index, activity_event_ids in enumerate(correlated_event_ids)
+            if available_event_ids and available_event_ids.issubset(activity_event_ids)
+        ]
+
+        if len(owners) == 1:
+            owner_index = owners[0]
+
+            for finding in group:
+                findings_by_correlation[owner_index].setdefault(
+                    finding.finding_id,
+                    finding,
+                )
+
+            continue
+
+        if not can_build_standalone:
+            # Keep the findings in PipelineResult.findings, but do not
+            # manufacture an incomplete activity or attach them ambiguously.
+            continue
+
+        activity_events = sorted(
+            (event_by_id[event_id] for event_id in available_event_ids),
+            key=lambda event: (event.observed_at, str(event.event_id)),
+        )
+
+        match_reasons = sorted({f"Behavioral detection: {finding.rule_id}" for finding in group})
+
+        behavioral_activities.append(
+            BehavioralActivity(
+                events=activity_events,
+                findings=group,
+                match_reasons=match_reasons,
+            )
+        )
+
+    result: list[AnalyzableActivity] = []
+
+    for index, activity in enumerate(enriched_correlations):
+        result.append(
+            activity.model_copy(update={"findings": list(findings_by_correlation[index].values())})
+        )
+
+    result.extend(behavioral_activities)
+    return result
 
 
 class AnalysisPipeline:
@@ -38,8 +208,14 @@ class AnalysisPipeline:
         event_list = list(events)
 
         findings = self.detection_engine.detect(event_list)
-        activities = self.correlation_engine.correlate(event_list)
-        activities = attach_findings(activities, findings)
+
+        correlated_activities = self.correlation_engine.correlate(event_list)
+
+        activities = _build_activity_set(
+            events=event_list,
+            findings=findings,
+            correlated_activities=correlated_activities,
+        )
 
         analyses: list[ActivityAnalysis] = []
 
@@ -59,17 +235,14 @@ class AnalysisPipeline:
                 )
             else:
                 try:
-                    threat_intel_factor = (
-                        await self.threat_intel_analyzer.analyze(activity)
-                    )
+                    threat_intel_factor = await self.threat_intel_analyzer.analyze(activity)
                 except Exception:
                     threat_intel_factor = RiskFactorInput(
                         factor=RiskFactor.THREAT_INTELLIGENCE,
                         score=None,
                         status=RiskFactorStatus.UNKNOWN,
                         explanation=(
-                            "Threat intelligence analysis failed; "
-                            "the factor is marked UNKNOWN."
+                            "Threat intelligence analysis failed; the factor is marked UNKNOWN."
                         ),
                         evidence={"provider_configured": True},
                     )

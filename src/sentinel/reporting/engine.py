@@ -15,6 +15,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from sentinel.incidents.models import Incident
+from sentinel.models.behavioral import BehavioralActivity
+from sentinel.models.correlation import CorrelatedActivity
 from sentinel.pipeline.models import PipelineResult
 from sentinel.reporting.models import ReportArtifacts
 from sentinel.response.models import ResponseResult
@@ -93,16 +95,10 @@ class ReportingEngine:
             return str(value)
 
         if isinstance(value, dict):
-            return {
-                str(key): ReportingEngine._to_jsonable(item)
-                for key, item in value.items()
-            }
+            return {str(key): ReportingEngine._to_jsonable(item) for key, item in value.items()}
 
         if isinstance(value, (list, tuple, set)):
-            return [
-                ReportingEngine._to_jsonable(item)
-                for item in value
-            ]
+            return [ReportingEngine._to_jsonable(item) for item in value]
 
         return value
 
@@ -116,40 +112,28 @@ class ReportingEngine:
 
         incidents_by_activity: dict[UUID, list[Incident]] = {}
         for incident in incidents:
-            incidents_by_activity.setdefault(
-                incident.activity_id, []
-            ).append(incident)
+            incidents_by_activity.setdefault(incident.activity_id, []).append(incident)
 
         responses_by_incident: dict[UUID, list[ResponseResult]] = {}
         for response in responses:
-            responses_by_incident.setdefault(
-                response.incident_id, []
-            ).append(response)
+            responses_by_incident.setdefault(response.incident_id, []).append(response)
 
         activities = []
 
         for analysis in pipeline_result.activities:
-            activity_incidents = incidents_by_activity.get(
-                analysis.activity.activity_id, []
-            )
+            activity_incidents = incidents_by_activity.get(analysis.activity.activity_id, [])
 
             activity_responses = [
                 response
                 for incident in activity_incidents
-                for response in responses_by_incident.get(
-                    incident.incident_id, []
-                )
+                for response in responses_by_incident.get(incident.incident_id, [])
             ]
 
             activities.append(
                 {
                     "activity": self._to_jsonable(analysis.activity),
-                    "threat_intel_factor": self._to_jsonable(
-                        analysis.threat_intel_factor
-                    ),
-                    "risk_assessment": self._to_jsonable(
-                        analysis.risk_assessment
-                    ),
+                    "threat_intel_factor": self._to_jsonable(analysis.threat_intel_factor),
+                    "risk_assessment": self._to_jsonable(analysis.risk_assessment),
                     "errors": self._to_jsonable(analysis.errors),
                     "incidents": self._to_jsonable(activity_incidents),
                     "responses": self._to_jsonable(activity_responses),
@@ -161,19 +145,13 @@ class ReportingEngine:
             "generated_at": datetime.now(UTC).isoformat(),
             "summary": {
                 "input_event_count": pipeline_result.input_event_count,
-                "uncorrelated_event_count": (
-                    pipeline_result.uncorrelated_event_count
-                ),
+                "uncorrelated_event_count": (pipeline_result.uncorrelated_event_count),
                 "finding_count": len(pipeline_result.findings),
-                "correlated_activity_count": (
-                    pipeline_result.correlated_activity_count
-                ),
-                "assessed_activity_count": (
-                    pipeline_result.assessed_activity_count
-                ),
-                "unassessed_activity_count": (
-                    pipeline_result.unassessed_activity_count
-                ),
+                "activity_count": pipeline_result.activity_count,
+                "correlated_activity_count": (pipeline_result.correlated_activity_count),
+                "behavioral_activity_count": (pipeline_result.behavioral_activity_count),
+                "assessed_activity_count": (pipeline_result.assessed_activity_count),
+                "unassessed_activity_count": (pipeline_result.unassessed_activity_count),
                 "incident_count": len(incidents),
                 "response_count": len(responses),
             },
@@ -201,9 +179,7 @@ class ReportingEngine:
                 encoding="utf-8",
             )
         except (OSError, TypeError, ValueError) as exc:
-            raise ReportingError(
-                f"Failed to write JSON report: {exc}"
-            ) from exc
+            raise ReportingError(f"Failed to write JSON report: {exc}") from exc
 
     def _write_csv(
         self,
@@ -212,23 +188,22 @@ class ReportingEngine:
         incidents: list[Incident],
         responses: list[ResponseResult],
     ) -> None:
-        """Write one CSV row per correlated activity."""
+        """Write one CSV row per analyzed activity."""
 
         incidents_by_activity: dict[UUID, list[Incident]] = {}
         for incident in incidents:
-            incidents_by_activity.setdefault(
-                incident.activity_id, []
-            ).append(incident)
+            incidents_by_activity.setdefault(incident.activity_id, []).append(incident)
 
         responses_by_incident: dict[UUID, list[ResponseResult]] = {}
         for response in responses:
-            responses_by_incident.setdefault(
-                response.incident_id, []
-            ).append(response)
+            responses_by_incident.setdefault(response.incident_id, []).append(response)
 
         fieldnames = [
             "activity_id",
+            "activity_type",
             "correlation_method",
+            "correlation_window_seconds",
+            "pattern_ids",
             "event_count",
             "event_ids",
             "finding_ids",
@@ -264,22 +239,16 @@ class ReportingEngine:
                     activity = analysis.activity
                     assessment = analysis.risk_assessment
 
-                    activity_incidents = incidents_by_activity.get(
-                        activity.activity_id, []
-                    )
+                    activity_incidents = incidents_by_activity.get(activity.activity_id, [])
 
                     activity_responses = [
                         response
                         for incident in activity_incidents
-                        for response in responses_by_incident.get(
-                            incident.incident_id, []
-                        )
+                        for response in responses_by_incident.get(incident.incident_id, [])
                     ]
 
                     response_entries = [
-                        entry
-                        for response in activity_responses
-                        for entry in response.audit_entries
+                        entry for response in activity_responses for entry in response.audit_entries
                     ]
 
                     factor = analysis.threat_intel_factor
@@ -287,47 +256,52 @@ class ReportingEngine:
                     writer.writerow(
                         {
                             "activity_id": str(activity.activity_id),
-                            "correlation_method": str(activity.method),
+                            "activity_type": (
+                                "behavioral"
+                                if isinstance(activity, BehavioralActivity)
+                                else "correlated"
+                            ),
+                            "correlation_method": (
+                                str(activity.method)
+                                if isinstance(activity, CorrelatedActivity)
+                                else ""
+                            ),
+                            "correlation_window_seconds": (
+                                activity.correlation_window_seconds
+                                if isinstance(activity, CorrelatedActivity)
+                                else ""
+                            ),
+                            "pattern_ids": self._json_cell(
+                                activity.pattern_ids
+                                if isinstance(activity, BehavioralActivity)
+                                else []
+                            ),
                             "event_count": len(activity.events),
                             "event_ids": self._json_cell(
                                 [str(event.event_id) for event in activity.events]
                             ),
                             "finding_ids": self._json_cell(
-                                [
-                                    str(finding.finding_id)
-                                    for finding in activity.findings
-                                ]
+                                [str(finding.finding_id) for finding in activity.findings]
                             ),
-                            "match_reasons": self._json_cell(
-                                activity.match_reasons
-                            ),
+                            "match_reasons": self._json_cell(activity.match_reasons),
                             "time_delta_seconds": activity.time_delta_seconds,
                             "threat_intel_status": str(factor.status),
                             "threat_intel_score": (
                                 factor.score if factor.score is not None else ""
                             ),
-                            "threat_intel_evidence": self._json_cell(
-                                factor.evidence
-                            ),
-                            "risk_score": (
-                                assessment.risk_score
-                                if assessment is not None else ""
-                            ),
+                            "threat_intel_evidence": self._json_cell(factor.evidence),
+                            "risk_score": (assessment.risk_score if assessment is not None else ""),
                             "risk_level": (
-                                assessment.risk_level.value
-                                if assessment is not None else ""
+                                assessment.risk_level.value if assessment is not None else ""
                             ),
                             "data_completeness": (
-                                assessment.data_completeness
-                                if assessment is not None else ""
+                                assessment.data_completeness if assessment is not None else ""
                             ),
                             "formula_version": (
-                                assessment.formula_version
-                                if assessment is not None else ""
+                                assessment.formula_version if assessment is not None else ""
                             ),
                             "risk_factors": self._json_cell(
-                                assessment.factors
-                                if assessment is not None else []
+                                assessment.factors if assessment is not None else []
                             ),
                             "incident_ids": self._json_cell(
                                 [str(item.incident_id) for item in activity_incidents]
@@ -350,17 +324,13 @@ class ReportingEngine:
                             "response_outcomes": self._json_cell(
                                 [entry.outcome.value for entry in response_entries]
                             ),
-                            "response_audit_entries": self._json_cell(
-                                response_entries
-                            ),
+                            "response_audit_entries": self._json_cell(response_entries),
                             "errors": self._json_cell(analysis.errors),
                         }
                     )
 
         except (OSError, csv.Error, TypeError, ValueError) as exc:
-            raise ReportingError(
-                f"Failed to write CSV report: {exc}"
-            ) from exc
+            raise ReportingError(f"Failed to write CSV report: {exc}") from exc
 
     @classmethod
     def _json_cell(cls, value: Any) -> str:
@@ -396,6 +366,7 @@ class ReportingEngine:
             axis.set_xlabel("Risk level")
             axis.set_ylabel("Number of activities")
             axis.set_ylim(0, max(values, default=0) + 1)
+            axis.set_yticks(range(0, max(values, default=0) + 2))
             axis.grid(axis="y", alpha=0.25)
 
             for bar, value in zip(bars, values, strict=True):
@@ -422,8 +393,6 @@ class ReportingEngine:
             figure.savefig(path, format="png", dpi=150)
 
         except (OSError, ValueError) as exc:
-            raise ReportingError(
-                f"Failed to generate risk chart: {exc}"
-            ) from exc
+            raise ReportingError(f"Failed to generate risk chart: {exc}") from exc
         finally:
             plt.close(figure)

@@ -1,4 +1,4 @@
-from sentinel.models import CorrelatedActivity, DetectionFinding
+from sentinel.models import ActivityLike, DetectionFinding
 from sentinel.models.enums import DetectionSeverity, EventSource
 from sentinel.risk.models import (
     RiskAssessment,
@@ -34,7 +34,7 @@ class RiskEngine:
 
     def assess(
         self,
-        activity: CorrelatedActivity,
+        activity: ActivityLike,
         threat_intel_factor: RiskFactorInput | None = None,
     ) -> RiskAssessment:
         """Assess activity using local evidence and optional TI enrichment."""

@@ -234,3 +234,38 @@ def test_unsupported_zeek_state_without_suricata_is_insufficient():
         match="no risk factors have sufficient",
     ):
         RiskEngine().assess(activity)
+
+
+def test_behavioral_finding_contributes_to_network_risk():
+    from sentinel.models.enums import DetectionCategory
+
+    activity = make_activity()
+    zeek_event = activity.events[1]
+
+    finding = DetectionFinding(
+        event_id=zeek_event.event_id,
+        event_source=EventSource.ZEEK,
+        rule_id="BEHAVIOR-PORT-SCAN",
+        rule_name="Port scan",
+        category=DetectionCategory.NETWORK_BEHAVIOR,
+        severity=DetectionSeverity.HIGH,
+        title="Port scan detected",
+        description="Multiple destination ports were contacted.",
+        confidence=0.8,
+        evidence={
+            "event_ids": [str(zeek_event.event_id)],
+            "unique_destination_ports": 10,
+        },
+    )
+
+    activity = activity.model_copy(update={"findings": [finding]})
+
+    result = RiskEngine().assess(activity)
+
+    zeek_factor = get_factor(result, RiskFactor.ZEEK_BEHAVIOR)
+
+    assert zeek_factor.status == RiskFactorStatus.AVAILABLE
+    assert zeek_factor.score == 60
+    assert zeek_factor.evidence["selected_rule_id"] == "BEHAVIOR-PORT-SCAN"
+    assert zeek_factor.evidence["behavioral_findings_count"] == 1
+    assert result.formula_version == "network-risk-v2"

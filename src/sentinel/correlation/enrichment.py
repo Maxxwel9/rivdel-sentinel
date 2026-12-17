@@ -1,17 +1,34 @@
 from collections.abc import Iterable
+from uuid import UUID
 
 from sentinel.models import CorrelatedActivity, DetectionFinding
+
+
+def _finding_event_ids(finding: DetectionFinding) -> set[UUID]:
+    """Return all source event IDs represented by a finding."""
+    event_ids = {finding.event_id}
+    evidence_event_ids = finding.evidence.get("event_ids", [])
+
+    if isinstance(evidence_event_ids, list):
+        for value in evidence_event_ids:
+            try:
+                event_ids.add(UUID(str(value)))
+            except (TypeError, ValueError):
+                continue
+
+    return event_ids
 
 
 def attach_findings(
     activities: Iterable[CorrelatedActivity],
     findings: Iterable[DetectionFinding],
 ) -> list[CorrelatedActivity]:
-    """Attach detection findings to activities using event IDs."""
-    findings_by_event: dict = {}
+    """Attach findings to activities containing any represented source event."""
+    findings_by_event: dict[UUID, list[DetectionFinding]] = {}
 
     for finding in findings:
-        findings_by_event.setdefault(finding.event_id, []).append(finding)
+        for event_id in _finding_event_ids(finding):
+            findings_by_event.setdefault(event_id, []).append(finding)
 
     enriched_activities: list[CorrelatedActivity] = []
 

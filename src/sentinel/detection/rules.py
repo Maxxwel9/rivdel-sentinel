@@ -1,9 +1,16 @@
-
 import tomllib
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
+from sentinel.detection.conditions import RuleCondition
 from sentinel.models import (
     DetectionCategory,
     DetectionSeverity,
@@ -22,6 +29,7 @@ class DetectionRule(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
         use_enum_values=True,
+        frozen=True,
     )
 
     rule_id: str
@@ -35,9 +43,15 @@ class DetectionRule(BaseModel):
     enabled: bool = True
 
     # Maps source event severity to finding severity.
-    severity_map: dict[int, DetectionSeverity]
+    severity_map: dict[int, DetectionSeverity] = Field(
+        default_factory=dict
+    )
+
+    # Optional fixed severity for events without source severity.
+    finding_severity: DetectionSeverity | None = None
 
     require_signature: bool = False
+    conditions: list[RuleCondition] = Field(default_factory=list)
 
     @field_validator("rule_id", "name", "description")
     @classmethod
@@ -53,13 +67,19 @@ class DetectionRule(BaseModel):
         cls,
         value: dict[int, DetectionSeverity],
     ) -> dict[int, DetectionSeverity]:
-        if not value:
-            raise ValueError("severity_map cannot be empty")
-
         if any(key < 1 for key in value):
             raise ValueError("Severity mapping keys must be positive")
 
         return value
+
+    @model_validator(mode="after")
+    def validate_severity_configuration(self) -> "DetectionRule":
+        if not self.severity_map and self.finding_severity is None:
+            raise ValueError(
+                "A rule must define severity_map or finding_severity"
+            )
+
+        return self
 
 
 class RuleRegistry:
@@ -110,7 +130,4 @@ class RuleRegistry:
                 f"Invalid detection rule configuration: {exc}"
             ) from exc
 
-        try:
-            return cls(rules)
-        except RuleConfigError:
-            raise
+        return cls(rules)

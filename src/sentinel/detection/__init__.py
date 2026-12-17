@@ -1,4 +1,11 @@
-
+from sentinel.detection.behavioral import (
+    BehavioralDetectionConfig,
+    BehavioralDetector,
+)
+from sentinel.detection.conditions import (
+    ConditionOperator,
+    RuleCondition,
+)
 from sentinel.detection.engine import DetectionEngine
 from sentinel.detection.rules import (
     DetectionRule,
@@ -7,8 +14,12 @@ from sentinel.detection.rules import (
 )
 
 __all__ = [
+    "BehavioralDetectionConfig",
+    "BehavioralDetector",
+    "ConditionOperator",
     "DetectionEngine",
     "DetectionRule",
+    "RuleCondition",
     "RuleConfigError",
     "RuleRegistry",
 ]

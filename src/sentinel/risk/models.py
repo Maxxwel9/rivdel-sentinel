@@ -75,7 +75,7 @@ class RiskAssessment(BaseModel):
     risk_level: RiskLevel
     factors: list[RiskFactorResult] = Field(min_length=1)
     data_completeness: float = Field(ge=0, le=1)
-    formula_version: str = "network-risk-v1"
+    formula_version: str = "network-risk-v2"
     assessed_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @model_validator(mode="after")

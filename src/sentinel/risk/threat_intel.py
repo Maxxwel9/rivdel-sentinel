@@ -1,7 +1,7 @@
 import asyncio
 import ipaddress
 
-from sentinel.models import CorrelatedActivity
+from sentinel.models import ActivityLike
 from sentinel.risk.models import (
     RiskFactor,
     RiskFactorInput,
@@ -22,7 +22,7 @@ class ThreatIntelAnalyzer:
 
     async def analyze(
         self,
-        activity: CorrelatedActivity,
+        activity: ActivityLike,
     ) -> RiskFactorInput:
         """Check unique public IP addresses and build a risk factor."""
 
@@ -110,7 +110,7 @@ class ThreatIntelAnalyzer:
 
     @staticmethod
     def _extract_public_ips(
-        activity: CorrelatedActivity,
+        activity: ActivityLike,
     ) -> list[str]:
         """Return sorted unique globally routable IP addresses."""
 

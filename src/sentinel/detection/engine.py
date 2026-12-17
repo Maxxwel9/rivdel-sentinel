@@ -1,6 +1,10 @@
-
 from collections.abc import Iterable
 
+from sentinel.detection.behavioral import BehavioralDetector
+from sentinel.detection.conditions import (
+    condition_evidence,
+    evaluate_condition,
+)
 from sentinel.detection.rules import RuleRegistry
 from sentinel.models import (
     DetectionFinding,
@@ -11,16 +15,24 @@ from sentinel.models import (
 class DetectionEngine:
     """Executes registered detection rules against normalized events."""
 
-    def __init__(self, registry: RuleRegistry) -> None:
+    def __init__(
+        self,
+        registry: RuleRegistry,
+        behavioral_detector: BehavioralDetector | None = None,
+    ) -> None:
         self.registry = registry
+        self.behavioral_detector = (
+            behavioral_detector or BehavioralDetector()
+        )
 
     def detect(
         self,
         events: Iterable[NormalizedEvent],
     ) -> list[DetectionFinding]:
+        event_list = list(events)
         findings: list[DetectionFinding] = []
 
-        for event in events:
+        for event in event_list:
             for rule in self.registry.rules:
                 if not rule.enabled:
                     continue
@@ -34,13 +46,54 @@ class DetectionEngine:
                 if rule.require_signature and not event.signature:
                     continue
 
-                if event.severity is None:
+                if rule.finding_severity is not None:
+                    finding_severity = rule.finding_severity
+                else:
+                    if event.severity is None:
+                        continue
+
+                    finding_severity = rule.severity_map.get(
+                        event.severity
+                    )
+
+                    if finding_severity is None:
+                        continue
+
+                evaluated_conditions = [
+                    (
+                        condition,
+                        *evaluate_condition(event, condition),
+                    )
+                    for condition in rule.conditions
+                ]
+
+                if any(
+                    not matched
+                    for _, matched, _ in evaluated_conditions
+                ):
                     continue
 
-                finding_severity = rule.severity_map.get(event.severity)
+                matched_conditions = [
+                    f"source == {rule.source}",
+                    f"event_type == {rule.event_type}",
+                ]
 
-                if finding_severity is None:
-                    continue
+                if event.severity is not None:
+                    matched_conditions.append(
+                        f"severity == {event.severity}"
+                    )
+
+                if rule.require_signature:
+                    matched_conditions.append("signature is present")
+
+                matched_conditions.extend(
+                    (
+                        f"{condition.field} "
+                        f"{condition.operator.value} "
+                        f"{condition.value!r}"
+                    )
+                    for condition, _, _ in evaluated_conditions
+                )
 
                 findings.append(
                     DetectionFinding(
@@ -57,8 +110,12 @@ class DetectionEngine:
                             "source_severity": event.severity,
                             "signature": event.signature,
                             "category": event.category,
-                            "src_ip": str(event.src_ip) if event.src_ip else None,
-                            "dst_ip": str(event.dst_ip) if event.dst_ip else None,
+                            "src_ip": (
+                                str(event.src_ip) if event.src_ip else None
+                            ),
+                            "dst_ip": (
+                                str(event.dst_ip) if event.dst_ip else None
+                            ),
                             "src_port": event.src_port,
                             "dst_port": event.dst_port,
                             "transport_protocol": (
@@ -67,18 +124,15 @@ class DetectionEngine:
                                 else None
                             ),
                             "alert": event.metadata.get("alert"),
+                            "conditions": [
+                                condition_evidence(condition, actual)
+                                for condition, _, actual
+                                in evaluated_conditions
+                            ],
                         },
-                        matched_conditions=[
-                            f"source == {rule.source}",
-                            f"event_type == {rule.event_type}",
-                            f"severity == {event.severity}",
-                            *(
-                                ["signature is present"]
-                                if rule.require_signature
-                                else []
-                            ),
-                        ],
+                        matched_conditions=matched_conditions,
                     )
                 )
 
+        findings.extend(self.behavioral_detector.detect(event_list))
         return findings

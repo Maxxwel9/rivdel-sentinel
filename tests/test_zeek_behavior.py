@@ -170,3 +170,91 @@ def test_connection_state_is_normalized():
     assert result.status == RiskFactorStatus.AVAILABLE
     assert result.score == 30
     assert result.evidence["selected_conn_state"] == "S0"
+
+
+def test_behavioral_finding_provides_available_risk_without_supported_state():
+    from sentinel.models import DetectionFinding
+    from sentinel.models.enums import DetectionCategory, DetectionSeverity
+
+    activity = make_activity(None)
+    event = activity.events[1]
+
+    finding = DetectionFinding(
+        event_id=event.event_id,
+        event_source=EventSource.ZEEK,
+        rule_id="BEHAVIOR-PORT-SCAN",
+        rule_name="Port scan",
+        category=DetectionCategory.NETWORK_BEHAVIOR,
+        severity=DetectionSeverity.MEDIUM,
+        title="Port scan detected",
+        description="Multiple destination ports were contacted.",
+        confidence=0.8,
+        evidence={"event_ids": [str(event.event_id)]},
+    )
+
+    activity = activity.model_copy(update={"findings": [finding]})
+
+    result = ZeekBehaviorAnalyzer().analyze(activity)
+
+    assert result.status == RiskFactorStatus.AVAILABLE
+    assert result.score == 40
+    assert result.evidence["selected_signal"] == "behavioral_finding"
+    assert result.evidence["selected_rule_id"] == "BEHAVIOR-PORT-SCAN"
+    assert result.evidence["behavioral_findings_count"] == 1
+
+
+def test_highest_of_connection_state_and_behavioral_finding_is_selected():
+    from sentinel.models import DetectionFinding
+    from sentinel.models.enums import DetectionCategory, DetectionSeverity
+
+    activity = make_activity("S0")
+    event = activity.events[1]
+
+    finding = DetectionFinding(
+        event_id=event.event_id,
+        event_source=EventSource.ZEEK,
+        rule_id="BEHAVIOR-PORT-SCAN",
+        rule_name="Port scan",
+        category=DetectionCategory.NETWORK_BEHAVIOR,
+        severity=DetectionSeverity.HIGH,
+        title="Port scan detected",
+        description="Multiple destination ports were contacted.",
+        confidence=0.8,
+    )
+
+    activity = activity.model_copy(update={"findings": [finding]})
+
+    result = ZeekBehaviorAnalyzer().analyze(activity)
+
+    assert result.score == 60
+    assert result.evidence["state_score"] == 30
+    assert result.evidence["behavioral_finding_score"] == 60
+    assert result.evidence["selected_signal"] == "behavioral_finding"
+
+
+def test_connection_state_wins_when_its_score_is_higher():
+    from sentinel.models import DetectionFinding
+    from sentinel.models.enums import DetectionCategory, DetectionSeverity
+
+    activity = make_activity("S0")
+    event = activity.events[1]
+
+    finding = DetectionFinding(
+        event_id=event.event_id,
+        event_source=EventSource.ZEEK,
+        rule_id="BEHAVIOR-PORT-SCAN",
+        rule_name="Port scan",
+        category=DetectionCategory.NETWORK_BEHAVIOR,
+        severity=DetectionSeverity.LOW,
+        title="Port scan detected",
+        description="Multiple destination ports were contacted.",
+        confidence=0.5,
+    )
+
+    activity = activity.model_copy(update={"findings": [finding]})
+
+    result = ZeekBehaviorAnalyzer().analyze(activity)
+
+    assert result.score == 30
+    assert result.evidence["selected_signal"] == "connection_state"
+    assert result.evidence["aggregation"] == "maximum_signal_no_addition"

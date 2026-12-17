@@ -1,7 +1,12 @@
 from typing import Any
 
-from sentinel.models import CorrelatedActivity
-from sentinel.models.enums import EventSource, EventType
+from sentinel.models import ActivityLike
+from sentinel.models.enums import (
+    DetectionCategory,
+    DetectionSeverity,
+    EventSource,
+    EventType,
+)
 from sentinel.risk.models import (
     RiskFactor,
     RiskFactorInput,
@@ -10,7 +15,7 @@ from sentinel.risk.models import (
 
 
 class ZeekBehaviorAnalyzer:
-    """Conservative behavioral analysis of Zeek connection states."""
+    """Analyze Zeek connection states and behavioral detection findings."""
 
     STATE_SCORES = {
         "SF": 0,
@@ -23,7 +28,16 @@ class ZeekBehaviorAnalyzer:
         "S3": 10,
     }
 
-    def analyze(self, activity: CorrelatedActivity) -> RiskFactorInput:
+    SEVERITY_SCORES = {
+        DetectionSeverity.LOW: 25.0,
+        DetectionSeverity.MEDIUM: 50.0,
+        DetectionSeverity.HIGH: 75.0,
+        DetectionSeverity.CRITICAL: 100.0,
+    }
+
+    def analyze(self, activity: ActivityLike) -> RiskFactorInput:
+        """Combine connection-state and behavioral-finding evidence."""
+
         connections = [
             event
             for event in activity.events
@@ -36,40 +50,124 @@ class ZeekBehaviorAnalyzer:
             for event in connections
         ]
 
-        available = [
-            item for item in observations
+        available_states = [
+            item
+            for item in observations
             if item["status"] == RiskFactorStatus.AVAILABLE
         ]
 
-        if not available:
+        selected_state = (
+            max(available_states, key=lambda item: item["score"])
+            if available_states
+            else None
+        )
+
+        behavioral_findings = [
+            finding
+            for finding in activity.findings
+            if EventSource(finding.event_source) == EventSource.ZEEK
+            and DetectionCategory(finding.category)
+            == DetectionCategory.NETWORK_BEHAVIOR
+        ]
+
+        scored_findings = [
+            {
+                "finding_id": str(finding.finding_id),
+                "event_id": str(finding.event_id),
+                "rule_id": finding.rule_id,
+                "severity": str(finding.severity),
+                "confidence": finding.confidence,
+                "effective_score": self._score_finding(finding),
+                "evidence": finding.evidence,
+            }
+            for finding in behavioral_findings
+        ]
+
+        selected_finding = (
+            max(
+                scored_findings,
+                key=lambda item: item["effective_score"],
+            )
+            if scored_findings
+            else None
+        )
+
+        state_score = (
+            float(selected_state["score"])
+            if selected_state is not None
+            else None
+        )
+        finding_score = (
+            float(selected_finding["effective_score"])
+            if selected_finding is not None
+            else None
+        )
+
+        available_scores = [
+            score
+            for score in (state_score, finding_score)
+            if score is not None
+        ]
+
+        if not available_scores:
             return RiskFactorInput(
                 factor=RiskFactor.ZEEK_BEHAVIOR,
                 status=RiskFactorStatus.UNKNOWN,
                 score=None,
                 explanation=(
-                    "Zeek connection-state data is missing or contains "
-                    "only unsupported values. Behavioral risk cannot "
-                    "be assessed."
+                    "Zeek connection-state data is missing or unsupported, "
+                    "and no Zeek behavioral findings are attached. "
+                    "Behavioral risk cannot be assessed."
                 ),
-                evidence={"connections": observations},
+                evidence={
+                    "connections_analyzed": len(connections),
+                    "connections_with_supported_state": 0,
+                    "connections": observations,
+                    "behavioral_findings_count": 0,
+                    "behavioral_findings": [],
+                    "scoring_method": "zeek-behavior-v2",
+                },
             )
 
-        selected = max(available, key=lambda item: item["score"])
-        score = selected["score"]
-        state = selected["conn_state"]
+        score = max(available_scores)
 
-        if score == 0:
+        if (
+            finding_score is not None
+            and finding_score > (state_score if state_score is not None else -1)
+        ):
+            selected_signal = "behavioral_finding"
+        elif state_score is not None:
+            selected_signal = "connection_state"
+        else:
+            selected_signal = "behavioral_finding"
+
+        selected_state_name = (
+            selected_state["conn_state"]
+            if selected_state is not None
+            else None
+        )
+
+        if selected_signal == "behavioral_finding":
             explanation = (
-                f"Zeek reported connection state {state}. "
+                f"{len(behavioral_findings)} Zeek behavioral finding(s) "
+                f"available. Highest effective score: {score:.2f}/100, "
+                f"based on {selected_finding['rule_id']}, "
+                f"{selected_finding['severity']} severity and "
+                f"{selected_finding['confidence']:.2f} confidence. "
+                "This is a detection signal, not proof of malicious activity."
+            )
+        elif score == 0:
+            explanation = (
+                f"Zeek reported connection state {selected_state_name}. "
                 "No elevated risk indicator was assigned by the "
                 "current state-based heuristic. This does not prove "
                 "the connection is safe."
             )
         else:
             explanation = (
-                f"Zeek reported connection state {state}. "
+                f"Zeek reported connection state {selected_state_name}. "
                 f"The current conservative heuristic assigned "
-                f"a behavioral risk score of {score}/100. "
+                f"a behavioral risk score of {score:.2f}/100. "
                 "This state alone does not establish malicious activity."
             )
 
@@ -79,13 +177,35 @@ class ZeekBehaviorAnalyzer:
             score=score,
             explanation=explanation,
             evidence={
-                "selected_conn_state": state,
+                "selected_signal": selected_signal,
+                "selected_conn_state": selected_state_name,
+                "selected_finding_id": (
+                    selected_finding["finding_id"]
+                    if selected_finding is not None
+                    else None
+                ),
+                "selected_rule_id": (
+                    selected_finding["rule_id"]
+                    if selected_finding is not None
+                    else None
+                ),
+                "state_score": state_score,
+                "behavioral_finding_score": finding_score,
                 "connections_analyzed": len(connections),
-                "connections_with_supported_state": len(available),
+                "connections_with_supported_state": len(available_states),
                 "connections": observations,
-                "scoring_method": "zeek-conn-state-v1",
+                "behavioral_findings_count": len(behavioral_findings),
+                "behavioral_findings": scored_findings,
+                "aggregation": "maximum_signal_no_addition",
+                "scoring_method": "zeek-behavior-v2",
             },
         )
+
+    @classmethod
+    def _score_finding(cls, finding: Any) -> float:
+        severity = DetectionSeverity(finding.severity)
+        base_score = cls.SEVERITY_SCORES[severity]
+        return round(base_score * finding.confidence, 2)
 
     def _inspect_connection(self, event: Any) -> dict[str, Any]:
         metadata = event.metadata

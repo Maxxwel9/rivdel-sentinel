@@ -1,3 +1,5 @@
+from sentinel.models.activity import ActivityLike
+from sentinel.models.behavioral import BehavioralActivity
 from sentinel.models.correlation import CorrelatedActivity
 from sentinel.models.enums import (
     CorrelationMethod,
@@ -20,6 +22,8 @@ __all__ = [
     "EventType",
     "NormalizedEvent",
     "TransportProtocol",
+    "ActivityLike",
+    "BehavioralActivity",
     "CorrelatedActivity",
     "CorrelationMethod",
 ]
