@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RivDel Sentinel — Overview</title>
+    <link rel="stylesheet" href="{{ url_for('static', path='/dashboard.css') }}">
+</head>
+<body>
+<div class="app-shell">
+    <aside class="sidebar">
+        <a class="brand" href="/">
+            <span class="brand-mark">R</span>
+            <span>
+                <strong>RIVDEL</strong>
+                <small>SENTINEL</small>
+            </span>
+        </a>
+
+        <div class="sidebar-label">WORKSPACE</div>
+        <a class="nav-link active" href="/">
+            <span class="nav-icon">◈</span> Overview
+        </a>
+        <div class="nav-link disabled"><span class="nav-icon">⌕</span> Investigation</div>
+        <div class="nav-link disabled"><span class="nav-icon">⬡</span> Threat Intelligence</div>
+        <div class="nav-link disabled"><span class="nav-icon">▥</span> Risk Analysis</div>
+        <div class="nav-link disabled"><span class="nav-icon">▤</span> Reports & Response</div>
+
+        <div class="sidebar-bottom">
+            <span class="status-dot"></span>
+            <span>LOCAL INSTANCE</span>
+            <small>READ ONLY</small>
+        </div>
+    </aside>
+
+    <main class="main-content">
+        <header class="topbar">
+            <div>
+                <div class="eyebrow">SECURITY OPERATIONS / OVERVIEW</div>
+                <h1>Dashboard</h1>
+            </div>
+            <div class="topbar-right">
+                <span class="system-status"><span class="status-dot"></span> REPORT VIEWER</span>
+                <a class="button button-secondary" href="/">↻ Refresh</a>
+            </div>
+        </header>
+
+        <section class="welcome-row">
+            <div>
+                <h2>Security overview</h2>
+                <p>Analysis results collected from generated Sentinel reports.</p>
+            </div>
+            <div class="local-tag">LOCAL REPORTS</div>
+        </section>
+
+        <section class="stats-grid">
+            <article class="stat-card">
+                <div class="stat-heading">AVAILABLE REPORTS <span>▤</span></div>
+                <div class="stat-value">{{ totals.reports }}</div>
+                <div class="stat-caption">Valid JSON reports</div>
+            </article>
+            <article class="stat-card">
+                <div class="stat-heading">INPUT EVENTS <span>⌁</span></div>
+                <div class="stat-value">{{ totals.events }}</div>
+                <div class="stat-caption">Across available reports</div>
+            </article>
+            <article class="stat-card">
+                <div class="stat-heading">ASSESSED ACTIVITIES <span>◈</span></div>
+                <div class="stat-value">{{ totals.activities }}</div>
+                <div class="stat-caption">Activities with risk assessment</div>
+            </article>
+            <article class="stat-card">
+                <div class="stat-heading">INCIDENTS <span>⚑</span></div>
+                <div class="stat-value">{{ totals.incidents }}</div>
+                <div class="stat-caption">Recorded in reports</div>
+            </article>
+        </section>
+
+        <section class="content-panel">
+            <div class="panel-heading">
+                <div>
+                    <div class="eyebrow">ANALYSIS OUTPUT</div>
+                    <h2>Recent reports</h2>
+                </div>
+                <span class="count-label">{{ reports|length }} FILE(S)</span>
+            </div>
+
+            {% if reports %}
+            <div class="report-list">
+                {% for item in reports %}
+                {% if item.valid %}
+                <a class="report-row" href="{{ url_for('report_detail', report_name=item.name) }}">
+                    <div class="report-symbol">▤</div>
+                    <div class="report-main">
+                        <strong>{{ item.name }}</strong>
+                        <small>{{ item.generated_at }}</small>
+                    </div>
+                    <div class="report-metric">
+                        <strong>{{ item.summary.get('input_event_count', 0) }}</strong>
+                        <small>EVENTS</small>
+                    </div>
+                    <div class="report-metric">
+                        <strong>{{ item.summary.get('incident_count', 0) }}</strong>
+                        <small>INCIDENTS</small>
+                    </div>
+                    <span class="report-open">OPEN ↗</span>
+                </a>
+                {% else %}
+                <div class="report-row invalid-report">
+                    <div class="report-symbol warning">!</div>
+                    <div class="report-main">
+                        <strong>{{ item.name }}</strong>
+                        <small>Could not read report: {{ item.error }}</small>
+                    </div>
+                    <span class="invalid-label">INVALID</span>
+                </div>
+                {% endif %}
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="empty-state">
+                <div class="empty-icon">▤</div>
+                <h3>No reports found</h3>
+                <p>Run an analysis with <code>sentinel analyze</code> to generate your first report.</p>
+            </div>
+            {% endif %}
+        </section>
+
+        <footer class="footer">
+            <span>RIVDEL SENTINEL <span class="muted">/</span> SECURITY ANALYSIS PLATFORM</span>
+            <span>LOCAL MODE · READ ONLY</span>
+        </footer>
+    </main>
+</div>
+</body>
+</html>

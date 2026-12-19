@@ -60,9 +60,7 @@ def test_successful_lookup():
         return httpx.Response(200, json=make_payload())
 
     async def scenario():
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler)
-        ) as http_client:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
             client = AbuseIPDBClient(make_settings(), http_client)
             result = await client.check_ip(TEST_IP)
 
@@ -87,9 +85,7 @@ def test_zero_confidence_score_is_a_successful_lookup():
         )
 
     async def scenario():
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler)
-        ) as http_client:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
             client = AbuseIPDBClient(make_settings(), http_client)
             result = await client.check_ip(TEST_IP)
 
@@ -109,9 +105,7 @@ def test_non_public_ip_is_not_sent_to_provider():
         return httpx.Response(200, json=make_payload())
 
     async def scenario():
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler)
-        ) as http_client:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
             client = AbuseIPDBClient(make_settings(), http_client)
             result = await client.check_ip("192.168.1.10")
 
@@ -140,9 +134,7 @@ def test_disabled_provider_does_not_send_request():
         return httpx.Response(200, json=make_payload())
 
     async def scenario():
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler)
-        ) as http_client:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
             client = AbuseIPDBClient(
                 make_settings(abuseipdb_enabled=False),
                 http_client,
@@ -168,9 +160,7 @@ def test_rate_limit_returns_unknown_without_retry():
         )
 
     async def scenario():
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler)
-        ) as http_client:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
             client = AbuseIPDBClient(make_settings(), http_client)
             result = await client.check_ip(TEST_IP)
 
@@ -187,9 +177,7 @@ def test_http_error_returns_unknown():
         return httpx.Response(500, text="Internal Server Error")
 
     async def scenario():
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler)
-        ) as http_client:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
             client = AbuseIPDBClient(make_settings(), http_client)
             result = await client.check_ip(TEST_IP)
 
@@ -208,9 +196,7 @@ def test_invalid_json_returns_unknown():
         )
 
     async def scenario():
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler)
-        ) as http_client:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
             client = AbuseIPDBClient(make_settings(), http_client)
             result = await client.check_ip(TEST_IP)
 
@@ -228,9 +214,7 @@ def test_mismatched_response_ip_returns_unknown():
         )
 
     async def scenario():
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler)
-        ) as http_client:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
             client = AbuseIPDBClient(make_settings(), http_client)
             result = await client.check_ip(TEST_IP)
 
@@ -245,9 +229,7 @@ def test_timeout_returns_unknown():
         raise httpx.ReadTimeout("simulated timeout")
 
     async def scenario():
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler)
-        ) as http_client:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
             client = AbuseIPDBClient(make_settings(), http_client)
             result = await client.check_ip(TEST_IP)
 
@@ -262,9 +244,7 @@ def test_connection_error_returns_unknown():
         raise httpx.ConnectError("simulated connection error")
 
     async def scenario():
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler)
-        ) as http_client:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
             client = AbuseIPDBClient(make_settings(), http_client)
             result = await client.check_ip(TEST_IP)
 
@@ -279,9 +259,7 @@ def test_api_key_is_not_in_result_or_error_message():
         return httpx.Response(403, text="Forbidden")
 
     async def scenario():
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler)
-        ) as http_client:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
             client = AbuseIPDBClient(make_settings(), http_client)
             result = await client.check_ip(TEST_IP)
 
@@ -301,9 +279,7 @@ def test_invalid_numeric_response_returns_unknown():
         return httpx.Response(200, json=payload)
 
     async def scenario():
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler)
-        ) as http_client:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
             client = AbuseIPDBClient(make_settings(), http_client)
             result = await client.check_ip(TEST_IP)
 
@@ -321,9 +297,7 @@ def test_successful_result_is_cached():
         return httpx.Response(200, json=make_payload())
 
     async def scenario():
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler)
-        ) as http_client:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
             client = AbuseIPDBClient(make_settings(), http_client)
 
             first = await client.check_ip(TEST_IP)
@@ -347,9 +321,7 @@ def test_unknown_result_is_not_cached():
         return httpx.Response(200, json=make_payload())
 
     async def scenario():
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler)
-        ) as http_client:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
             client = AbuseIPDBClient(make_settings(), http_client)
 
             first = await client.check_ip(TEST_IP)
@@ -385,9 +357,7 @@ def test_expired_cache_entry_triggers_new_request(monkeypatch):
     async def scenario():
         settings = make_settings(abuseipdb_cache_ttl_seconds=60)
 
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler)
-        ) as http_client:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
             client = AbuseIPDBClient(settings, http_client)
 
             first = await client.check_ip(TEST_IP)
@@ -411,9 +381,7 @@ def test_zero_cache_ttl_disables_caching():
     async def scenario():
         settings = make_settings(abuseipdb_cache_ttl_seconds=0)
 
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler)
-        ) as http_client:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
             client = AbuseIPDBClient(settings, http_client)
 
             await client.check_ip(TEST_IP)
@@ -468,10 +436,7 @@ def test_max_concurrent_requests_is_respected():
             )
 
         assert len(results) == 4
-        assert all(
-            result.status == ThreatIntelStatus.CHECKED
-            for result in results
-        )
+        assert all(result.status == ThreatIntelStatus.CHECKED for result in results)
         assert transport.max_active_requests == 2
 
     run(scenario())
@@ -488,9 +453,7 @@ def test_rate_limit_cooldown_blocks_requests_for_other_ips():
         )
 
     async def scenario():
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler)
-        ) as http_client:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
             client = AbuseIPDBClient(make_settings(), http_client)
 
             first = await client.check_ip("8.8.8.8")
@@ -520,14 +483,15 @@ def test_rate_limit_cooldown_expires(monkeypatch):
         requests.append(request)
         if len(requests) == 1:
             return httpx.Response(429, headers={"Retry-After": "30"})
-        return httpx.Response(200, json=make_payload(
-            ip_address=request.url.params["ipAddress"],
-        ))
+        return httpx.Response(
+            200,
+            json=make_payload(
+                ip_address=request.url.params["ipAddress"],
+            ),
+        )
 
     async def scenario():
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler)
-        ) as http_client:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
             client = AbuseIPDBClient(make_settings(), http_client)
 
             first = await client.check_ip(TEST_IP)
@@ -559,9 +523,7 @@ def test_rate_limit_invalid_retry_after_uses_fallback():
             abuseipdb_rate_limit_fallback_seconds=45,
         )
 
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler)
-        ) as http_client:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
             client = AbuseIPDBClient(settings, http_client)
 
             first = await client.check_ip(TEST_IP)
@@ -614,9 +576,7 @@ def test_waiting_requests_respect_newly_activated_cooldown():
             abuseipdb_max_concurrent_requests=1,
         )
 
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler)
-        ) as http_client:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
             client = AbuseIPDBClient(settings, http_client)
 
             results = await asyncio.gather(
@@ -625,10 +585,52 @@ def test_waiting_requests_respect_newly_activated_cooldown():
                 client.check_ip("9.9.9.9"),
             )
 
-        assert all(
-            result.error_code == "rate_limited"
-            for result in results
-        )
+        assert all(result.error_code == "rate_limited" for result in results)
         assert len(requests) == 1
+
+    run(scenario())
+
+
+def test_owned_http_client_is_reused_and_closed(monkeypatch):
+    original_async_client = httpx.AsyncClient
+    created_clients = []
+
+    def factory(*args, **kwargs):
+        client = original_async_client(*args, **kwargs)
+        created_clients.append(client)
+        return client
+
+    monkeypatch.setattr(
+        "sentinel.threat_intel.abuseipdb.httpx.AsyncClient",
+        factory,
+    )
+
+    async def scenario():
+        client = AbuseIPDBClient(make_settings())
+
+        first = await client._get_http_client()
+        second = await client._get_http_client()
+
+        assert first is second
+        assert len(created_clients) == 1
+        assert not first.is_closed
+
+        await client.aclose()
+
+        assert first.is_closed
+        assert client.http_client is None
+
+    run(scenario())
+
+
+def test_aclose_does_not_close_injected_http_client():
+    async def scenario():
+        async with httpx.AsyncClient() as http_client:
+            client = AbuseIPDBClient(make_settings(), http_client)
+
+            await client.aclose()
+
+            assert not http_client.is_closed
+            assert client.http_client is http_client
 
     run(scenario())

@@ -48,3 +48,8 @@ reports/*
 # Temporary files
 tmp/
 temp/
+
+# Private development documentation
+ROADMAP.md
+SPECIFICATION.md
+ARCHITECTURE.md

@@ -33,9 +33,14 @@ class Settings(BaseSettings):
     abuseipdb_timeout_seconds: float = Field(default=10.0, gt=0, le=120)
     abuseipdb_cache_ttl_seconds: int = Field(default=3600, ge=0, le=604800)
     abuseipdb_max_concurrent_requests: int = Field(default=5, ge=1, le=100)
-    abuseipdb_rate_limit_fallback_seconds: int = Field(
-        default=60, ge=1, le=86400
-    )
+    abuseipdb_rate_limit_fallback_seconds: int = Field(default=60, ge=1, le=86400)
+
+    virustotal_enabled: bool = False
+    virustotal_api_key: SecretStr | None = Field(default=None, repr=False)
+    virustotal_timeout_seconds: float = Field(default=10.0, gt=0, le=120)
+    virustotal_cache_ttl_seconds: int = Field(default=3600, ge=0, le=604800)
+    virustotal_max_concurrent_requests: int = Field(default=5, ge=1, le=100)
+    virustotal_rate_limit_fallback_seconds: int = Field(default=60, ge=1, le=86400)
 
     @field_validator("abuseipdb_api_key", mode="before")
     @classmethod
@@ -44,12 +49,19 @@ class Settings(BaseSettings):
             return None
         return value
 
+    @field_validator("virustotal_api_key", mode="before")
+    @classmethod
+    def normalize_virustotal_api_key(cls, value):
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
     @model_validator(mode="after")
     def validate_abuseipdb_configuration(self) -> "Settings":
         if self.abuseipdb_enabled and self.abuseipdb_api_key is None:
-            raise ValueError(
-                "ABUSEIPDB_ENABLED is true but ABUSEIPDB_API_KEY is not set"
-            )
+            raise ValueError("ABUSEIPDB_ENABLED is true but ABUSEIPDB_API_KEY is not set")
+        if self.virustotal_enabled and self.virustotal_api_key is None:
+            raise ValueError("VIRUSTOTAL_ENABLED is true but VIRUSTOTAL_API_KEY is not set")
         return self
 
     def prepare_directories(self) -> None:

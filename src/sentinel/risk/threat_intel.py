@@ -15,49 +15,89 @@ from sentinel.threat_intel.provider import ThreatIntelProvider
 
 
 class ThreatIntelAnalyzer:
-    """Enrich correlated activity with threat intelligence."""
+    """Enrich correlated activity with multiple threat intelligence providers."""
 
-    def __init__(self, provider: ThreatIntelProvider) -> None:
-        self.provider = provider
+    def __init__(
+        self,
+        provider: ThreatIntelProvider | list[ThreatIntelProvider] | tuple[ThreatIntelProvider, ...],
+    ) -> None:
+        if isinstance(provider, (list, tuple)):
+            providers = tuple(provider)
+        else:
+            providers = (provider,)
+
+        if not providers:
+            raise ValueError("At least one threat intelligence provider is required.")
+
+        self.providers = providers
 
     async def analyze(
         self,
         activity: ActivityLike,
     ) -> RiskFactorInput:
-        """Check unique public IP addresses and build a risk factor."""
+        """Check unique public IP addresses using all configured providers."""
 
         ip_addresses = self._extract_public_ips(activity)
+        provider_names = [provider.name for provider in self.providers]
 
         if not ip_addresses:
             return self._unknown_factor(
                 "No public IP addresses were found in this activity.",
                 {
-                    "provider": self.provider.name,
+                    "provider": (provider_names[0] if len(provider_names) == 1 else provider_names),
+                    "providers": {},
                     "checked_ips": [],
                     "results": [],
+                    "successful_checks": 0,
+                    "failed_checks": 0,
                 },
             )
 
-        results = await asyncio.gather(
-            *(self._check_ip(ip_address) for ip_address in ip_addresses)
+        provider_results = await asyncio.gather(
+            *(
+                self._check_ip(provider, ip_address)
+                for provider in self.providers
+                for ip_address in ip_addresses
+            )
         )
 
         checked_results = [
             result
-            for result in results
-            if result.status == ThreatIntelStatus.CHECKED
-            and result.confidence_score is not None
+            for result in provider_results
+            if result.status == ThreatIntelStatus.CHECKED and result.confidence_score is not None
         ]
 
-        evidence = {
-            "provider": self.provider.name,
-            "checked_ips": ip_addresses,
-            "results": [
-                result.model_dump(mode="json")
+        results_by_provider = {
+            provider.name: [
+                result for result in provider_results if result.provider == provider.name
+            ]
+            for provider in self.providers
+        }
+
+        provider_evidence = {}
+
+        for provider in self.providers:
+            results = results_by_provider[provider.name]
+            successful = [
+                result
                 for result in results
-            ],
+                if result.status == ThreatIntelStatus.CHECKED
+                and result.confidence_score is not None
+            ]
+
+            provider_evidence[provider.name] = {
+                "successful_checks": len(successful),
+                "failed_checks": len(results) - len(successful),
+                "results": [result.model_dump(mode="json") for result in results],
+            }
+
+        evidence = {
+            "provider": (provider_names[0] if len(provider_names) == 1 else provider_names),
+            "providers": provider_evidence,
+            "checked_ips": ip_addresses,
+            "results": [result.model_dump(mode="json") for result in provider_results],
             "successful_checks": len(checked_results),
-            "failed_checks": len(results) - len(checked_results),
+            "failed_checks": len(provider_results) - len(checked_results),
         }
 
         if not checked_results:
@@ -73,16 +113,16 @@ class ThreatIntelAnalyzer:
         score = float(highest_result.confidence_score)
 
         explanation = (
-            f"{len(checked_results)} of {len(results)} public IP "
-            f"address(es) successfully checked by {self.provider.name}. "
-            f"Highest reported abuse confidence score: {score:.0f}/100 "
-            f"for {highest_result.ip_address}. "
+            f"{len(checked_results)} of {len(provider_results)} "
+            "provider/IP check(s) returned usable results. "
+            f"Highest reported score: {score:.0f}/100 "
+            f"from {highest_result.provider} for {highest_result.ip_address}. "
             "This score is a provider signal, not a probability of maliciousness."
         )
 
-        if len(checked_results) < len(results):
+        if len(checked_results) < len(provider_results):
             explanation += (
-                f" {len(results) - len(checked_results)} check(s) "
+                f" {len(provider_results) - len(checked_results)} check(s) "
                 "did not return usable data."
             )
 
@@ -94,15 +134,19 @@ class ThreatIntelAnalyzer:
             evidence=evidence,
         )
 
-    async def _check_ip(self, ip_address: str) -> ThreatIntelResult:
+    async def _check_ip(
+        self,
+        provider: ThreatIntelProvider,
+        ip_address: str,
+    ) -> ThreatIntelResult:
         """Run one provider lookup and normalize unexpected failures."""
 
         try:
-            return await self.provider.check_ip(ip_address)
+            return await provider.check_ip(ip_address)
         except Exception:
             return ThreatIntelResult(
                 ip_address=ip_address,
-                provider=self.provider.name,
+                provider=provider.name,
                 status=ThreatIntelStatus.UNKNOWN,
                 error_code="provider_error",
                 error_message="Threat intelligence provider check failed.",

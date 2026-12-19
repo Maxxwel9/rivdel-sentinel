@@ -14,7 +14,7 @@ from sentinel.pipeline import AnalysisPipeline, PipelineResult
 from sentinel.reporting import ReportingEngine
 from sentinel.response import ResponseEngine
 from sentinel.risk import RiskEngine, ThreatIntelAnalyzer
-from sentinel.threat_intel import AbuseIPDBClient
+from sentinel.threat_intel import AbuseIPDBClient, VirusTotalClient
 
 logger = logging.getLogger("sentinel")
 
@@ -82,15 +82,28 @@ def create_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar="IP",
-        help=(
-            "Explicit IP candidate for simulated blocking; "
-            "may be supplied multiple times"
-        ),
+        help=("Explicit IP candidate for simulated blocking; may be supplied multiple times"),
     )
     analyze_parser.add_argument(
         "--actor",
         default="system",
         help="Actor recorded in incident and response audit (default: system)",
+    )
+
+    web_parser = subparsers.add_parser(
+        "web",
+        help="Start the read-only web dashboard",
+    )
+    web_parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Dashboard bind address (default: 127.0.0.1)",
+    )
+    web_parser.add_argument(
+        "--port",
+        type=int,
+        default=8765,
+        help="Dashboard port (default: 8765)",
     )
 
     return parser
@@ -114,10 +127,15 @@ def _build_pipeline(
     )
     risk_engine = RiskEngine()
 
-    threat_intel_analyzer = None
-    if settings.abuseipdb_enabled:
-        provider = AbuseIPDBClient(settings)
-        threat_intel_analyzer = ThreatIntelAnalyzer(provider)
+    providers = []
+
+    if getattr(settings, "abuseipdb_enabled", False):
+        providers.append(AbuseIPDBClient(settings))
+
+    if getattr(settings, "virustotal_enabled", False):
+        providers.append(VirusTotalClient(settings))
+
+    threat_intel_analyzer = ThreatIntelAnalyzer(providers) if providers else None
 
     return AnalysisPipeline(
         detection_engine=detection_engine,
@@ -125,6 +143,34 @@ def _build_pipeline(
         risk_engine=risk_engine,
         threat_intel_analyzer=threat_intel_analyzer,
     )
+
+
+async def _analyze_and_close(
+    pipeline: AnalysisPipeline,
+    events,
+) -> PipelineResult:
+    try:
+        return await pipeline.analyze(events)
+    finally:
+        analyzer = pipeline.threat_intel_analyzer
+        if analyzer is not None:
+            providers = [
+                provider
+                for provider in analyzer.providers
+                if callable(getattr(provider, "aclose", None))
+            ]
+            results = await asyncio.gather(
+                *(provider.aclose() for provider in providers),
+                return_exceptions=True,
+            )
+
+            for provider, result in zip(providers, results, strict=True):
+                if isinstance(result, BaseException):
+                    logger.warning(
+                        "Failed to close threat intelligence provider %s: %s",
+                        provider.name,
+                        result,
+                    )
 
 
 def _print_ingestion_summary(result: IngestionResult) -> None:
@@ -180,13 +226,11 @@ def _run_analysis(args: argparse.Namespace, settings: Settings) -> int:
     _print_ingestion_summary(ingestion)
 
     if not ingestion.events:
-        logger.error(
-            "No events were collected. Analysis cannot continue."
-        )
+        logger.error("No events were collected. Analysis cannot continue.")
         return 1
 
     pipeline = _build_pipeline(settings, args.rules)
-    pipeline_result = asyncio.run(pipeline.analyze(ingestion.events))
+    pipeline_result = asyncio.run(_analyze_and_close(pipeline, ingestion.events))
 
     incident_manager = IncidentManager()
     response_engine = ResponseEngine()
@@ -232,11 +276,37 @@ def _run_analysis(args: argparse.Namespace, settings: Settings) -> int:
     print(f"  PNG:  {artifacts.chart_path}")
 
     if ingestion.files_failed:
-        print(
-            f"\nWarning: {ingestion.files_failed} input file(s) "
-            "could not be processed."
-        )
+        print(f"\nWarning: {ingestion.files_failed} input file(s) could not be processed.")
 
+    return 0
+
+
+def _run_web(args: argparse.Namespace, settings: Settings) -> int:
+    try:
+        import uvicorn
+
+        from sentinel.web import create_app
+    except ImportError as exc:
+        print(
+            'Web dependencies are missing. Install them with: python -m pip install -e ".[web]"',
+            file=sys.stderr,
+        )
+        logger.debug("Failed to import web dependencies: %s", exc)
+        return 1
+
+    settings.prepare_directories()
+    _configure_logging(settings)
+
+    print(f"RivDel Sentinel Dashboard: http://{args.host}:{args.port}")
+    print("Mode: read-only")
+    print("Press CTRL+C to stop the server.")
+
+    uvicorn.run(
+        create_app(settings.reports_dir),
+        host=args.host,
+        port=args.port,
+        access_log=False,
+    )
     return 0
 
 
@@ -260,11 +330,22 @@ def main() -> int:
             print(f"Configuration error: {exc}", file=sys.stderr)
             return 1
 
+    if args.command == "web":
+        try:
+            settings = get_settings()
+            return _run_web(args, settings)
+        except KeyboardInterrupt:
+            print("\\nDashboard stopped.")
+            return 0
+        except Exception as exc:
+            logger.exception("Dashboard failed")
+            print(f"Dashboard error: {exc}", file=sys.stderr)
+            return 1
+
     if args.command == "analyze":
         if not (args.suricata or args.zeek_json or args.zeek_tsv):
             parser.error(
-                "analyze requires at least one input file: "
-                "--suricata, --zeek-json or --zeek-tsv"
+                "analyze requires at least one input file: --suricata, --zeek-json or --zeek-tsv"
             )
 
         try:

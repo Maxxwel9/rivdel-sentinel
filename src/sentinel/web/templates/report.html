@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RivDel Sentinel — {{ report_name }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', path='/dashboard.css') }}">
+</head>
+<body>
+<div class="app-shell">
+    <aside class="sidebar">
+        <a class="brand" href="/">
+            <span class="brand-mark">R</span>
+            <span><strong>RIVDEL</strong><small>SENTINEL</small></span>
+        </a>
+
+        <div class="sidebar-label">WORKSPACE</div>
+        <a class="nav-link" href="/"><span class="nav-icon">◈</span> Overview</a>
+        <div class="nav-link disabled"><span class="nav-icon">⌕</span> Investigation</div>
+        <div class="nav-link disabled"><span class="nav-icon">⬡</span> Threat Intelligence</div>
+        <div class="nav-link disabled"><span class="nav-icon">▥</span> Risk Analysis</div>
+        <div class="nav-link disabled"><span class="nav-icon">▤</span> Reports & Response</div>
+
+        <div class="sidebar-bottom">
+            <span class="status-dot"></span>
+            <span>LOCAL INSTANCE</span>
+            <small>READ ONLY</small>
+        </div>
+    </aside>
+
+    <main class="main-content">
+        <header class="topbar">
+            <div>
+                <div class="eyebrow">SECURITY OPERATIONS / REPORT DETAILS</div>
+                <h1>Analysis report</h1>
+            </div>
+            <div class="topbar-right">
+                <a class="button button-secondary" href="/">← All reports</a>
+            </div>
+        </header>
+
+        <section class="welcome-row">
+            <div>
+                <h2>{{ report_name }}</h2>
+                <p>Generated: {{ report.get('generated_at', 'Unknown') }}</p>
+            </div>
+            <div class="download-actions">
+                <a class="button button-secondary" href="{{ url_for('report_file', report_name=report_name, kind='json') }}">JSON ↓</a>
+                <a class="button button-secondary" href="{{ url_for('report_file', report_name=report_name, kind='csv') }}">CSV ↓</a>
+                <a class="button button-primary" href="{{ url_for('report_file', report_name=report_name, kind='chart') }}">RISK CHART ↓</a>
+            </div>
+        </section>
+
+        <section class="stats-grid">
+            <article class="stat-card">
+                <div class="stat-heading">INPUT EVENTS</div>
+                <div class="stat-value">{{ summary.get('input_event_count', 0) }}</div>
+                <div class="stat-caption">Collected from log files</div>
+            </article>
+            <article class="stat-card">
+                <div class="stat-heading">FINDINGS</div>
+                <div class="stat-value">{{ summary.get('finding_count', 0) }}</div>
+                <div class="stat-caption">Detection engine output</div>
+            </article>
+            <article class="stat-card">
+                <div class="stat-heading">ACTIVITIES</div>
+                <div class="stat-value">{{ summary.get('activity_count', 0) }}</div>
+                <div class="stat-caption">Correlated and behavioral</div>
+            </article>
+            <article class="stat-card">
+                <div class="stat-heading">INCIDENTS</div>
+                <div class="stat-value">{{ summary.get('incident_count', 0) }}</div>
+                <div class="stat-caption">Recorded incidents</div>
+            </article>
+        </section>
+
+        <section class="content-panel">
+            <div class="panel-heading">
+                <div>
+                    <div class="eyebrow">RISK ENGINE</div>
+                    <h2>Risk distribution</h2>
+                </div>
+            </div>
+            <div class="risk-grid">
+                {% for level, count in risk_distribution.items() %}
+                <div class="risk-item">
+                    <span class="risk-dot risk-{{ level }}"></span>
+                    <span class="risk-name">{{ level|upper }}</span>
+                    <strong>{{ count }}</strong>
+                </div>
+                {% endfor %}
+            </div>
+            <div class="risk-chart-layout">
+                <div class="risk-chart-wrap">
+                    <canvas
+                        id="risk-distribution-chart"
+                        role="img"
+                        aria-label="Interactive distribution of assessed activities by risk level"
+                    ></canvas>
+                    <div id="risk-chart-empty" class="risk-chart-empty" hidden>
+                        No assessed activities to display.
+                    </div>
+                </div>
+                <div class="risk-chart-legend">
+                    {% for level, count in risk_distribution.items() %}
+                    <div class="risk-chart-legend-item">
+                        <span class="risk-dot risk-{{ level }}"></span>
+                        <span class="risk-name">{{ level|upper }}</span>
+                        <strong>{{ count }}</strong>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            <script id="risk-distribution-data" type="application/json">{{ risk_distribution|tojson }}</script>
+        </section>
+
+        <section class="content-panel">
+            <div class="panel-heading">
+                <div>
+                    <div class="eyebrow">PIPELINE OUTPUT</div>
+                    <h2>Analyzed activities</h2>
+                </div>
+                <span class="count-label">{{ activities|length }} ACTIVITY(IES)</span>
+            </div>
+
+            {% if activities %}
+            <div class="activity-list">
+                {% for item in activities %}
+                {% set activity = item.get('activity', {}) %}
+                {% set assessment = item.get('risk_assessment') or {} %}
+                {% set level = assessment.get('risk_level', 'unknown')|lower %}
+                <details class="activity-item">
+                    <summary>
+                        <span class="risk-dot risk-{{ level }}"></span>
+                        <span class="activity-id">{{ activity.get('activity_id', 'Unknown activity') }}</span>
+                        <span class="risk-pill risk-pill-{{ level }}">{{ level|upper }}</span>
+                        <span class="activity-events">{{ activity.get('events', [])|length }} EVENT(S)</span>
+                    </summary>
+                    
+                    <div class="activity-details">
+                        {% if assessment.get('factors') %}
+                        <section class="factor-breakdown">
+                            <div class="factor-breakdown-heading">
+                                <div>
+                                    <div class="eyebrow">RISK ENGINE / FACTOR ANALYSIS</div>
+                                    <h3>Risk breakdown</h3>
+                                </div>
+                                <div class="factor-score">
+                                    <strong>{{ "%.2f"|format(assessment.get('risk_score', 0)) }}</strong>
+                                    <span>/ 100</span>
+                                </div>
+                            </div>
+
+                            <div class="factor-meta">
+                                <span>DATA COMPLETENESS</span>
+                                <strong>{{ "%.0f"|format(assessment.get('data_completeness', 0) * 100) }}%</strong>
+                            </div>
+
+                            <div class="factor-chart-wrap">
+                                <canvas
+                                    data-risk-breakdown
+                                    role="img"
+                                    aria-label="Risk contribution by assessment factor"
+                                ></canvas>
+                            </div>
+
+                            <div class="factor-list">
+                                {% for factor in assessment.get('factors', []) %}
+                                {% set status = factor.get('status', 'unknown')|lower %}
+                                <div class="factor-row">
+                                    <div class="factor-row-main">
+                                        <span class="factor-status factor-status-{{ status }}"></span>
+                                        <strong>{{ factor.get('factor', 'Unknown')|replace('_', ' ')|title }}</strong>
+                                        <span class="factor-state">{{ status|upper }}</span>
+                                    </div>
+                                    <div class="factor-row-values">
+                                        <span>Score: {{ factor.get('score') if factor.get('score') is not none else '—' }}</span>
+                                        <span>Weight: {{ "%.0f"|format(factor.get('weight', 0) * 100) }}%</span>
+                                        <strong>+{{ "%.2f"|format(factor.get('contribution', 0)) }}</strong>
+                                    </div>
+                                    {% if factor.get('explanation') %}
+                                    <p>{{ factor.get('explanation') }}</p>
+                                    {% endif %}
+                                </div>
+                                {% endfor %}
+                            </div>
+
+                            <script type="application/json" data-risk-factor-data>{{ assessment.get('factors', [])|tojson }}</script>
+                        </section>
+                        {% endif %}
+
+                        <h3>Risk assessment</h3>
+
+                        <pre>{{ assessment|tojson(indent=2) }}</pre>
+
+                        <h3>Threat intelligence</h3>
+                        <pre>{{ item.get('threat_intel_factor', {})|tojson(indent=2) }}</pre>
+
+                        <h3>Related events</h3>
+                        <pre>{{ activity.get('events', [])|tojson(indent=2) }}</pre>
+
+                        {% if item.get('incidents') %}
+                        <h3>Incidents</h3>
+                        <pre>{{ item.get('incidents')|tojson(indent=2) }}</pre>
+                        {% endif %}
+
+                        {% if item.get('responses') %}
+                        <h3>Response audit</h3>
+                        <pre>{{ item.get('responses')|tojson(indent=2) }}</pre>
+                        {% endif %}
+
+                        {% if item.get('errors') %}
+                        <h3>Analysis errors</h3>
+                        <pre>{{ item.get('errors')|tojson(indent=2) }}</pre>
+                        {% endif %}
+                    </div>
+                </details>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="empty-state">
+                <h3>No analyzed activities</h3>
+                <p>This report contains no correlated activities.</p>
+            </div>
+            {% endif %}
+        </section>
+
+        <section class="content-panel">
+            <div class="panel-heading">
+                <div>
+                    <div class="eyebrow">RAW REPORT</div>
+                    <h2>Report summary</h2>
+                </div>
+            </div>
+            <pre class="json-preview">{{ summary|tojson(indent=2) }}</pre>
+        </section>
+
+        <footer class="footer">
+            <span>RIVDEL SENTINEL <span class="muted">/</span> SECURITY ANALYSIS PLATFORM</span>
+            <span>LOCAL MODE · READ ONLY</span>
+        </footer>
+    </main>
+</div>
+    <script src="{{ url_for('static', path='/vendor/chart.umd.min.js') }}"></script>
+    <script src="{{ url_for('static', path='/risk-chart.js') }}"></script>
+    <script src="{{ url_for('static', path='/risk-breakdown.js') }}"></script>
+</body>
+</html>

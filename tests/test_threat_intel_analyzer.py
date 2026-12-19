@@ -94,10 +94,12 @@ def run(coroutine):
 
 def test_analyzer_checks_unique_public_ips():
     activity = make_activity()
-    provider = FakeProvider({
-        "8.8.8.8": 20,
-        "1.1.1.1": 40,
-    })
+    provider = FakeProvider(
+        {
+            "8.8.8.8": 20,
+            "1.1.1.1": 40,
+        }
+    )
 
     factor = run(ThreatIntelAnalyzer(provider).analyze(activity))
 
@@ -110,10 +112,12 @@ def test_analyzer_checks_unique_public_ips():
 
 def test_analyzer_uses_highest_score_not_average():
     activity = make_activity()
-    provider = FakeProvider({
-        "8.8.8.8": 100,
-        "1.1.1.1": 0,
-    })
+    provider = FakeProvider(
+        {
+            "8.8.8.8": 100,
+            "1.1.1.1": 0,
+        }
+    )
 
     factor = run(ThreatIntelAnalyzer(provider).analyze(activity))
 
@@ -172,10 +176,12 @@ def test_analyzer_deduplicates_same_ip_across_events():
 
 def test_risk_engine_accepts_threat_intel_factor():
     activity = make_activity()
-    provider = FakeProvider({
-        "8.8.8.8": 80,
-        "1.1.1.1": 20,
-    })
+    provider = FakeProvider(
+        {
+            "8.8.8.8": 80,
+            "1.1.1.1": 20,
+        }
+    )
 
     factor = run(ThreatIntelAnalyzer(provider).analyze(activity))
     result = RiskEngine().assess(
@@ -184,9 +190,7 @@ def test_risk_engine_accepts_threat_intel_factor():
     )
 
     ti_factor = next(
-        item
-        for item in result.factors
-        if item.factor == RiskFactor.THREAT_INTELLIGENCE
+        item for item in result.factors if item.factor == RiskFactor.THREAT_INTELLIGENCE
     )
 
     assert ti_factor.status == RiskFactorStatus.AVAILABLE
@@ -215,3 +219,89 @@ def test_risk_engine_rejects_wrong_factor_type():
         assert "THREAT_INTELLIGENCE" in str(exc)
     else:
         raise AssertionError("Expected ValueError")
+
+
+def test_analyzer_uses_multiple_providers_and_highest_score():
+    activity = make_activity()
+
+    abuseipdb = FakeProvider(
+        {
+            "8.8.8.8": 90,
+            "1.1.1.1": 10,
+        }
+    )
+    abuseipdb.name = "abuseipdb"
+
+    virustotal = FakeProvider(
+        {
+            "8.8.8.8": 20,
+            "1.1.1.1": 75,
+        }
+    )
+    virustotal.name = "virustotal"
+
+    factor = run(ThreatIntelAnalyzer([abuseipdb, virustotal]).analyze(activity))
+
+    assert factor.status == RiskFactorStatus.AVAILABLE
+    assert factor.score == 90
+
+    assert len(abuseipdb.calls) == 2
+    assert len(virustotal.calls) == 2
+
+    assert factor.evidence["successful_checks"] == 4
+    assert factor.evidence["failed_checks"] == 0
+
+    assert factor.evidence["providers"]["abuseipdb"]["successful_checks"] == 2
+    assert factor.evidence["providers"]["virustotal"]["successful_checks"] == 2
+
+
+def test_analyzer_keeps_working_when_one_provider_fails():
+    activity = make_activity()
+
+    failing_provider = FakeProvider(
+        scores={},
+        failures={"8.8.8.8", "1.1.1.1"},
+    )
+    failing_provider.name = "abuseipdb"
+
+    working_provider = FakeProvider(
+        {
+            "8.8.8.8": 65,
+            "1.1.1.1": 25,
+        }
+    )
+    working_provider.name = "virustotal"
+
+    factor = run(ThreatIntelAnalyzer([failing_provider, working_provider]).analyze(activity))
+
+    assert factor.status == RiskFactorStatus.AVAILABLE
+    assert factor.score == 65
+
+    assert factor.evidence["providers"]["abuseipdb"]["successful_checks"] == 0
+    assert factor.evidence["providers"]["abuseipdb"]["failed_checks"] == 2
+
+    assert factor.evidence["providers"]["virustotal"]["successful_checks"] == 2
+    assert factor.evidence["providers"]["virustotal"]["failed_checks"] == 0
+
+
+def test_analyzer_returns_unknown_when_all_providers_fail():
+    activity = make_activity()
+
+    abuseipdb = FakeProvider(
+        {},
+        failures={"8.8.8.8", "1.1.1.1"},
+    )
+    abuseipdb.name = "abuseipdb"
+
+    virustotal = FakeProvider(
+        {},
+        failures={"8.8.8.8", "1.1.1.1"},
+    )
+    virustotal.name = "virustotal"
+
+    factor = run(ThreatIntelAnalyzer([abuseipdb, virustotal]).analyze(activity))
+
+    assert factor.status == RiskFactorStatus.UNKNOWN
+    assert factor.score is None
+    assert factor.evidence["successful_checks"] == 0
+    assert factor.evidence["failed_checks"] == 4

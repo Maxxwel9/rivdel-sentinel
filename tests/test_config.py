@@ -88,3 +88,78 @@ def test_abuseipdb_rejects_invalid_timeout(timeout):
             _env_file=None,
             abuseipdb_timeout_seconds=timeout,
         )
+
+
+def test_virustotal_is_disabled_by_default():
+    settings = Settings(_env_file=None)
+
+    assert settings.virustotal_enabled is False
+    assert settings.virustotal_api_key is None
+    assert settings.virustotal_timeout_seconds == 10.0
+    assert settings.virustotal_cache_ttl_seconds == 3600
+    assert settings.virustotal_max_concurrent_requests == 5
+
+
+def test_virustotal_accepts_valid_configuration():
+    settings = Settings(
+        _env_file=None,
+        virustotal_enabled=True,
+        virustotal_api_key="test-virustotal-key",
+        virustotal_timeout_seconds=15,
+        virustotal_cache_ttl_seconds=1800,
+        virustotal_max_concurrent_requests=3,
+    )
+
+    assert settings.virustotal_enabled is True
+    assert isinstance(settings.virustotal_api_key, SecretStr)
+    assert settings.virustotal_api_key.get_secret_value() == "test-virustotal-key"
+    assert settings.virustotal_timeout_seconds == 15
+    assert settings.virustotal_cache_ttl_seconds == 1800
+    assert settings.virustotal_max_concurrent_requests == 3
+
+
+def test_virustotal_enabled_requires_api_key():
+    with pytest.raises(
+        ValidationError,
+        match="VIRUSTOTAL_API_KEY is not set",
+    ):
+        Settings(
+            _env_file=None,
+            virustotal_enabled=True,
+        )
+
+
+def test_empty_virustotal_api_key_is_treated_as_missing():
+    settings = Settings(
+        _env_file=None,
+        virustotal_api_key="   ",
+    )
+
+    assert settings.virustotal_api_key is None
+
+
+@pytest.mark.parametrize("timeout", [0, -1, 121])
+def test_virustotal_rejects_invalid_timeout(timeout):
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            virustotal_timeout_seconds=timeout,
+        )
+
+
+@pytest.mark.parametrize("ttl", [-1, 604801])
+def test_virustotal_rejects_invalid_cache_ttl(ttl):
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            virustotal_cache_ttl_seconds=ttl,
+        )
+
+
+@pytest.mark.parametrize("concurrency", [0, 101])
+def test_virustotal_rejects_invalid_concurrency(concurrency):
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            virustotal_max_concurrent_requests=concurrency,
+        )

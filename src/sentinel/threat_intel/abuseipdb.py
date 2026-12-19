@@ -28,11 +28,11 @@ class AbuseIPDBClient:
     ) -> None:
         self.settings = settings
         self.http_client = http_client
+        self._owns_http_client = http_client is None
+        self._http_client_lock = asyncio.Lock()
         self._cache: dict[str, tuple[float, ThreatIntelResult]] = {}
         self._cache_lock = asyncio.Lock()
-        self._request_semaphore = asyncio.Semaphore(
-            settings.abuseipdb_max_concurrent_requests
-        )
+        self._request_semaphore = asyncio.Semaphore(settings.abuseipdb_max_concurrent_requests)
         self._cooldown_lock = asyncio.Lock()
         self._rate_limit_until: float | None = None
         self._rate_limit_retry_after: str | None = None
@@ -143,9 +143,7 @@ class AbuseIPDBClient:
                 if retry_at.tzinfo is None:
                     retry_at = retry_at.replace(tzinfo=UTC)
 
-                remaining = (
-                    retry_at - datetime.now(UTC)
-                ).total_seconds()
+                remaining = (retry_at - datetime.now(UTC)).total_seconds()
 
                 if remaining >= 0:
                     return math.ceil(remaining)
@@ -182,6 +180,30 @@ class AbuseIPDBClient:
             "AbuseIPDB requests are temporarily paused after HTTP 429.",
             evidence=evidence,
         )
+
+    async def _get_http_client(self) -> httpx.AsyncClient:
+        """Return the shared HTTP client, creating it lazily when needed."""
+
+        if self.http_client is not None:
+            return self.http_client
+
+        async with self._http_client_lock:
+            if self.http_client is None:
+                timeout = self.settings.abuseipdb_timeout_seconds
+                self.http_client = httpx.AsyncClient(timeout=timeout)
+
+            return self.http_client
+
+    async def aclose(self) -> None:
+        """Close the HTTP client only when owned by this provider."""
+
+        if not self._owns_http_client:
+            return
+
+        async with self._http_client_lock:
+            if self.http_client is not None:
+                await self.http_client.aclose()
+                self.http_client = None
 
     async def _check_ip_uncached(
         self,
@@ -228,22 +250,13 @@ class AbuseIPDBClient:
         }
 
         try:
-            if self.http_client is not None:
-                response = await self.http_client.get(
-                    self.API_URL,
-                    headers=headers,
-                    params=params,
-                    timeout=self.settings.abuseipdb_timeout_seconds,
-                )
-            else:
-                async with httpx.AsyncClient(
-                    timeout=self.settings.abuseipdb_timeout_seconds,
-                ) as client:
-                    response = await client.get(
-                        self.API_URL,
-                        headers=headers,
-                        params=params,
-                    )
+            client = await self._get_http_client()
+            response = await client.get(
+                self.API_URL,
+                headers=headers,
+                params=params,
+                timeout=self.settings.abuseipdb_timeout_seconds,
+            )
 
         except httpx.TimeoutException:
             return self._unknown(
@@ -260,15 +273,11 @@ class AbuseIPDBClient:
 
         if response.status_code == 429:
             retry_after = response.headers.get("Retry-After")
-            cooldown_seconds = await self._activate_rate_limit_cooldown(
-                retry_after
-            )
+            cooldown_seconds = await self._activate_rate_limit_cooldown(retry_after)
 
             evidence: dict[str, Any] = {
                 "cooldown_seconds": cooldown_seconds,
-                "cooldown_source": (
-                    "retry_after" if retry_after is not None else "fallback"
-                ),
+                "cooldown_source": ("retry_after" if retry_after is not None else "fallback"),
             }
             if retry_after is not None:
                 evidence["retry_after"] = retry_after
@@ -354,10 +363,7 @@ class AbuseIPDBClient:
             or total_reports < 0
             or (
                 distinct_users is not None
-                and (
-                    not self._is_integer(distinct_users)
-                    or distinct_users < 0
-                )
+                and (not self._is_integer(distinct_users) or distinct_users < 0)
             )
         ):
             return self._unknown(
@@ -367,9 +373,7 @@ class AbuseIPDBClient:
             )
 
         try:
-            last_reported_at = self._parse_datetime(
-                data.get("lastReportedAt")
-            )
+            last_reported_at = self._parse_datetime(data.get("lastReportedAt"))
         except ValueError:
             return self._unknown(
                 requested_ip,
@@ -385,11 +389,7 @@ class AbuseIPDBClient:
             "domain",
             "isTor",
         )
-        evidence = {
-            field: data[field]
-            for field in evidence_fields
-            if field in data
-        }
+        evidence = {field: data[field] for field in evidence_fields if field in data}
 
         evidence["source"] = "AbuseIPDB API v2"
         evidence["interpretation"] = (

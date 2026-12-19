@@ -89,9 +89,7 @@ def make_activity_analysis():
     )
 
     threat_intel_factor = next(
-        factor
-        for factor in factors
-        if factor.factor == RiskFactor.THREAT_INTELLIGENCE
+        factor for factor in factors if factor.factor == RiskFactor.THREAT_INTELLIGENCE
     )
 
     return ActivityAnalysis(
@@ -131,9 +129,7 @@ def test_generate_full_report_with_incident_and_response(tmp_path):
     assert artifacts.chart_path.is_file()
 
     # JSON: проверяем сохранение связей между этапами.
-    payload = json.loads(
-        artifacts.json_path.read_text(encoding="utf-8")
-    )
+    payload = json.loads(artifacts.json_path.read_text(encoding="utf-8"))
 
     assert payload["summary"]["input_event_count"] == 2
     assert payload["summary"]["uncorrelated_event_count"] == 0
@@ -142,17 +138,14 @@ def test_generate_full_report_with_incident_and_response(tmp_path):
 
     activity_data = payload["activities"][0]
 
-    assert activity_data["activity"]["activity_id"] == str(
-        analysis.activity.activity_id
-    )
+    assert activity_data["activity"]["activity_id"] == str(analysis.activity.activity_id)
     assert activity_data["risk_assessment"]["risk_level"] == "critical"
     assert len(activity_data["incidents"]) == 1
     assert len(activity_data["responses"]) == 1
 
     assert payload["incidents"][0]["status"] == "new"
     assert any(
-        entry["action"] == "simulated_block"
-        for entry in payload["responses"][0]["audit_entries"]
+        entry["action"] == "simulated_block" for entry in payload["responses"][0]["audit_entries"]
     )
 
     # CSV: проверяем наличие строки и ключевых данных.
@@ -171,11 +164,7 @@ def test_generate_full_report_with_incident_and_response(tmp_path):
 
     assert len(audit_entries) == len(response.audit_entries)
 
-    block_entry = next(
-        entry
-        for entry in audit_entries
-        if entry["action"] == "simulated_block"
-    )
+    block_entry = next(entry for entry in audit_entries if entry["action"] == "simulated_block")
 
     assert block_entry["audit_id"] == str(
         next(
@@ -191,9 +180,7 @@ def test_generate_full_report_with_incident_and_response(tmp_path):
     assert block_entry["created_at"]
 
     # PNG: проверяем сигнатуру настоящего PNG-файла.
-    assert artifacts.chart_path.read_bytes().startswith(
-        b"\x89PNG\r\n\x1a\n"
-    )
+    assert artifacts.chart_path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
 
 
 def test_generate_report_without_activities(tmp_path):
@@ -209,9 +196,7 @@ def test_generate_report_without_activities(tmp_path):
     assert artifacts.csv_path.is_file()
     assert artifacts.chart_path.is_file()
 
-    payload = json.loads(
-        artifacts.json_path.read_text(encoding="utf-8")
-    )
+    payload = json.loads(artifacts.json_path.read_text(encoding="utf-8"))
 
     assert payload["summary"]["input_event_count"] == 0
     assert payload["activities"] == []
@@ -224,9 +209,7 @@ def test_generate_report_without_activities(tmp_path):
 
     assert rows == []
 
-    assert artifacts.chart_path.read_bytes().startswith(
-        b"\x89PNG\r\n\x1a\n"
-    )
+    assert artifacts.chart_path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
 
 
 def test_generate_rejects_path_traversal_in_filename_prefix(tmp_path):
@@ -266,23 +249,17 @@ def test_generate_report_preserves_uncorrelated_input_events(tmp_path):
 
     artifacts = ReportingEngine(tmp_path).generate(pipeline_result)
 
-    payload = json.loads(
-        artifacts.json_path.read_text(encoding="utf-8")
-    )
+    payload = json.loads(artifacts.json_path.read_text(encoding="utf-8"))
 
     assert payload["summary"]["input_event_count"] == 3
     assert payload["summary"]["uncorrelated_event_count"] == 1
     assert len(payload["events"]) == 3
 
-    reported_event_ids = {
-        event["event_id"]
-        for event in payload["events"]
-    }
+    reported_event_ids = {event["event_id"] for event in payload["events"]}
     assert str(unrelated_event.event_id) in reported_event_ids
 
     correlated_event_ids = {
-        event["event_id"]
-        for event in payload["activities"][0]["activity"]["events"]
+        event["event_id"] for event in payload["activities"][0]["activity"]["events"]
     }
     assert str(unrelated_event.event_id) not in correlated_event_ids
 
@@ -325,9 +302,7 @@ def test_csv_preserves_incident_status_history(tmp_path):
 
     assert len(rows) == 1
 
-    history_groups = json.loads(
-        rows[0]["incident_status_history"]
-    )
+    history_groups = json.loads(rows[0]["incident_status_history"])
 
     assert len(history_groups) == 1
     assert history_groups[0]["incident_id"] == str(incident.incident_id)
@@ -349,3 +324,98 @@ def test_csv_preserves_incident_status_history(tmp_path):
     assert history[1]["reason"] == "Incident accepted for review."
     assert history[2]["reason"] == "Investigation started."
     assert all(entry["changed_at"] for entry in history)
+
+
+def test_reports_preserve_multiple_threat_intel_providers(tmp_path):
+    analysis = make_activity_analysis()
+
+    provider_evidence = {
+        "abuseipdb": {
+            "successful_checks": 1,
+            "failed_checks": 0,
+            "results": [
+                {
+                    "ip_address": "8.8.8.8",
+                    "provider": "abuseipdb",
+                    "status": "checked",
+                    "confidence_score": 75,
+                    "evidence": {
+                        "abuse_confidence_score": 75,
+                        "total_reports": 12,
+                    },
+                }
+            ],
+        },
+        "virustotal": {
+            "successful_checks": 1,
+            "failed_checks": 0,
+            "results": [
+                {
+                    "ip_address": "8.8.8.8",
+                    "provider": "virustotal",
+                    "status": "checked",
+                    "confidence_score": 60,
+                    "evidence": {
+                        "malicious": 6,
+                        "suspicious": 2,
+                        "harmless": 2,
+                        "undetected": 0,
+                    },
+                }
+            ],
+        },
+    }
+
+    analysis.threat_intel_factor.evidence = {
+        "provider": ["abuseipdb", "virustotal"],
+        "providers": provider_evidence,
+        "checked_ips": ["8.8.8.8"],
+        "successful_checks": 2,
+        "failed_checks": 0,
+    }
+
+    pipeline_result = PipelineResult(
+        input_event_count=2,
+        findings=[],
+        activities=[analysis],
+        events=list(analysis.activity.events),
+    )
+
+    artifacts = ReportingEngine(tmp_path).generate(pipeline_result)
+
+    # JSON: оба провайдера и их доказательства сохранены.
+    payload = json.loads(artifacts.json_path.read_text(encoding="utf-8"))
+
+    json_evidence = payload["activities"][0]["threat_intel_factor"]["evidence"]
+
+    assert set(json_evidence["providers"]) == {
+        "abuseipdb",
+        "virustotal",
+    }
+
+    assert (
+        json_evidence["providers"]["abuseipdb"]["results"][0]["evidence"]["abuse_confidence_score"]
+        == 75
+    )
+
+    assert json_evidence["providers"]["virustotal"]["results"][0]["evidence"]["malicious"] == 6
+
+    # CSV: вложенная структура должна восстановиться без потерь.
+    with artifacts.csv_path.open(
+        encoding="utf-8-sig",
+        newline="",
+    ) as csv_file:
+        rows = list(csv.DictReader(csv_file))
+
+    assert len(rows) == 1
+
+    csv_evidence = json.loads(rows[0]["threat_intel_evidence"])
+
+    assert set(csv_evidence["providers"]) == {
+        "abuseipdb",
+        "virustotal",
+    }
+
+    assert csv_evidence["providers"]["abuseipdb"]["results"][0]["evidence"]["total_reports"] == 12
+
+    assert csv_evidence["providers"]["virustotal"]["results"][0]["evidence"]["undetected"] == 0

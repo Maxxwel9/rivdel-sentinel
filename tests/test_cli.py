@@ -1,6 +1,8 @@
+import asyncio
 import json
 import sys
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -77,10 +79,14 @@ def test_parser_accepts_multiple_input_files():
     args = parser.parse_args(
         [
             "analyze",
-            "--suricata", "eve-1.json",
-            "--suricata", "eve-2.json",
-            "--zeek-json", "conn-1.json",
-            "--zeek-tsv", "dns.log",
+            "--suricata",
+            "eve-1.json",
+            "--suricata",
+            "eve-2.json",
+            "--zeek-json",
+            "conn-1.json",
+            "--zeek-tsv",
+            "dns.log",
         ]
     )
 
@@ -118,11 +124,16 @@ def test_analyze_runs_full_pipeline_and_generates_reports(
         [
             "sentinel",
             "analyze",
-            "--suricata", str(suricata_path),
-            "--zeek-json", str(zeek_path),
-            "--output-dir", str(output_dir),
-            "--output-prefix", "integration-test",
-            "--actor", "pytest",
+            "--suricata",
+            str(suricata_path),
+            "--zeek-json",
+            str(zeek_path),
+            "--output-dir",
+            str(output_dir),
+            "--output-prefix",
+            "integration-test",
+            "--actor",
+            "pytest",
         ],
     )
 
@@ -171,7 +182,8 @@ def test_analyze_returns_error_when_no_events_were_collected(
         [
             "sentinel",
             "analyze",
-            "--suricata", str(broken_path),
+            "--suricata",
+            str(broken_path),
         ],
     )
 
@@ -182,3 +194,156 @@ def test_analyze_returns_error_when_no_events_were_collected(
 
     capsys.readouterr()
     assert "No events were collected" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("abuseipdb_enabled", "virustotal_enabled", "expected_providers"),
+    [
+        (False, False, []),
+        (True, False, ["abuseipdb"]),
+        (False, True, ["virustotal"]),
+        (True, True, ["abuseipdb", "virustotal"]),
+    ],
+)
+def test_build_pipeline_configures_enabled_threat_intel_providers(
+    monkeypatch,
+    abuseipdb_enabled,
+    virustotal_enabled,
+    expected_providers,
+):
+    class FakeProvider:
+        def __init__(self, name):
+            self.name = name
+
+    monkeypatch.setattr(
+        cli,
+        "AbuseIPDBClient",
+        lambda settings: FakeProvider("abuseipdb"),
+    )
+    monkeypatch.setattr(
+        cli,
+        "VirusTotalClient",
+        lambda settings: FakeProvider("virustotal"),
+    )
+
+    settings = SimpleNamespace(
+        correlation_window_seconds=300,
+        abuseipdb_enabled=abuseipdb_enabled,
+        virustotal_enabled=virustotal_enabled,
+    )
+
+    rules_path = Path(cli.__file__).resolve().parent / "detection" / "default_rules.toml"
+
+    pipeline = cli._build_pipeline(settings, rules_path)
+
+    if not expected_providers:
+        assert pipeline.threat_intel_analyzer is None
+        return
+
+    assert pipeline.threat_intel_analyzer is not None
+    assert [
+        provider.name for provider in pipeline.threat_intel_analyzer.providers
+    ] == expected_providers
+
+
+def test_analyze_and_close_closes_all_providers():
+    class FakeProvider:
+        def __init__(self, name):
+            self.name = name
+            self.closed = False
+
+        async def aclose(self):
+            self.closed = True
+
+    class FakePipeline:
+        def __init__(self, providers):
+            self.threat_intel_analyzer = SimpleNamespace(providers=providers)
+
+        async def analyze(self, events):
+            return "analysis-result"
+
+    first = FakeProvider("abuseipdb")
+    second = FakeProvider("virustotal")
+    pipeline = FakePipeline([first, second])
+
+    result = asyncio.run(cli._analyze_and_close(pipeline, []))
+
+    assert result == "analysis-result"
+    assert first.closed
+    assert second.closed
+
+
+def test_analyze_and_close_closes_providers_after_analysis_error():
+    class FakeProvider:
+        def __init__(self, name):
+            self.name = name
+            self.closed = False
+
+        async def aclose(self):
+            self.closed = True
+
+    class FakePipeline:
+        def __init__(self, providers):
+            self.threat_intel_analyzer = SimpleNamespace(providers=providers)
+
+        async def analyze(self, events):
+            raise RuntimeError("analysis failed")
+
+    first = FakeProvider("abuseipdb")
+    second = FakeProvider("virustotal")
+    pipeline = FakePipeline([first, second])
+
+    with pytest.raises(RuntimeError, match="analysis failed"):
+        asyncio.run(cli._analyze_and_close(pipeline, []))
+
+    assert first.closed
+    assert second.closed
+
+
+def test_analyze_and_close_continues_when_provider_close_fails(caplog):
+    class FakeProvider:
+        def __init__(self, name, should_fail=False):
+            self.name = name
+            self.should_fail = should_fail
+            self.closed = False
+
+        async def aclose(self):
+            self.closed = True
+            if self.should_fail:
+                raise RuntimeError("close failed")
+
+    class FakePipeline:
+        def __init__(self, providers):
+            self.threat_intel_analyzer = SimpleNamespace(providers=providers)
+
+        async def analyze(self, events):
+            return "analysis-result"
+
+    first = FakeProvider("abuseipdb", should_fail=True)
+    second = FakeProvider("virustotal")
+    pipeline = FakePipeline([first, second])
+
+    result = asyncio.run(cli._analyze_and_close(pipeline, []))
+
+    assert result == "analysis-result"
+    assert first.closed
+    assert second.closed
+    assert "Failed to close threat intelligence provider abuseipdb" in caplog.text
+
+
+def test_analyze_and_close_ignores_provider_without_aclose():
+    class FakeProvider:
+        name = "legacy-provider"
+
+    class FakePipeline:
+        def __init__(self):
+            self.threat_intel_analyzer = SimpleNamespace(
+                providers=[FakeProvider()],
+            )
+
+        async def analyze(self, events):
+            return "analysis-result"
+
+    result = asyncio.run(cli._analyze_and_close(FakePipeline(), []))
+
+    assert result == "analysis-result"
