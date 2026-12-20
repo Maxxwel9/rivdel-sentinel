@@ -74,11 +74,7 @@ def make_finding(
 
 
 def get_factor(result, factor_name: RiskFactor):
-    return next(
-        factor
-        for factor in result.factors
-        if factor.factor == factor_name
-    )
+    return next(factor for factor in result.factors if factor.factor == factor_name)
 
 
 def test_risk_engine_assesses_suricata_finding():

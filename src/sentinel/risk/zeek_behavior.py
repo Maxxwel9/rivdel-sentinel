@@ -41,33 +41,24 @@ class ZeekBehaviorAnalyzer:
         connections = [
             event
             for event in activity.events
-            if event.source == EventSource.ZEEK
-            and event.event_type == EventType.NETWORK_CONNECTION
+            if event.source == EventSource.ZEEK and event.event_type == EventType.NETWORK_CONNECTION
         ]
 
-        observations = [
-            self._inspect_connection(event)
-            for event in connections
-        ]
+        observations = [self._inspect_connection(event) for event in connections]
 
         available_states = [
-            item
-            for item in observations
-            if item["status"] == RiskFactorStatus.AVAILABLE
+            item for item in observations if item["status"] == RiskFactorStatus.AVAILABLE
         ]
 
         selected_state = (
-            max(available_states, key=lambda item: item["score"])
-            if available_states
-            else None
+            max(available_states, key=lambda item: item["score"]) if available_states else None
         )
 
         behavioral_findings = [
             finding
             for finding in activity.findings
             if EventSource(finding.event_source) == EventSource.ZEEK
-            and DetectionCategory(finding.category)
-            == DetectionCategory.NETWORK_BEHAVIOR
+            and DetectionCategory(finding.category) == DetectionCategory.NETWORK_BEHAVIOR
         ]
 
         scored_findings = [
@@ -92,22 +83,12 @@ class ZeekBehaviorAnalyzer:
             else None
         )
 
-        state_score = (
-            float(selected_state["score"])
-            if selected_state is not None
-            else None
-        )
+        state_score = float(selected_state["score"]) if selected_state is not None else None
         finding_score = (
-            float(selected_finding["effective_score"])
-            if selected_finding is not None
-            else None
+            float(selected_finding["effective_score"]) if selected_finding is not None else None
         )
 
-        available_scores = [
-            score
-            for score in (state_score, finding_score)
-            if score is not None
-        ]
+        available_scores = [score for score in (state_score, finding_score) if score is not None]
 
         if not available_scores:
             return RiskFactorInput(
@@ -131,9 +112,8 @@ class ZeekBehaviorAnalyzer:
 
         score = max(available_scores)
 
-        if (
-            finding_score is not None
-            and finding_score > (state_score if state_score is not None else -1)
+        if finding_score is not None and finding_score > (
+            state_score if state_score is not None else -1
         ):
             selected_signal = "behavioral_finding"
         elif state_score is not None:
@@ -141,11 +121,7 @@ class ZeekBehaviorAnalyzer:
         else:
             selected_signal = "behavioral_finding"
 
-        selected_state_name = (
-            selected_state["conn_state"]
-            if selected_state is not None
-            else None
-        )
+        selected_state_name = selected_state["conn_state"] if selected_state is not None else None
 
         if selected_signal == "behavioral_finding":
             explanation = (
@@ -180,14 +156,10 @@ class ZeekBehaviorAnalyzer:
                 "selected_signal": selected_signal,
                 "selected_conn_state": selected_state_name,
                 "selected_finding_id": (
-                    selected_finding["finding_id"]
-                    if selected_finding is not None
-                    else None
+                    selected_finding["finding_id"] if selected_finding is not None else None
                 ),
                 "selected_rule_id": (
-                    selected_finding["rule_id"]
-                    if selected_finding is not None
-                    else None
+                    selected_finding["rule_id"] if selected_finding is not None else None
                 ),
                 "state_score": state_score,
                 "behavioral_finding_score": finding_score,

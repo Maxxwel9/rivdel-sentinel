@@ -20,8 +20,6 @@ class Settings(BaseSettings):
     app_env: str = "development"
     log_level: str = "INFO"
 
-    database_url: str = "sqlite:///./sentinel.db"
-
     data_dir: Path = PROJECT_ROOT / "data"
     reports_dir: Path = PROJECT_ROOT / "reports"
 
@@ -42,6 +40,14 @@ class Settings(BaseSettings):
     virustotal_max_concurrent_requests: int = Field(default=5, ge=1, le=100)
     virustotal_rate_limit_fallback_seconds: int = Field(default=60, ge=1, le=86400)
 
+    vulners_enabled: bool = False
+    vulners_api_key: SecretStr | None = Field(default=None, repr=False)
+    vulners_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
+    vulners_cache_ttl_seconds: int = Field(default=86400, ge=0, le=604800)
+    vulners_max_concurrent_requests: int = Field(default=2, ge=1, le=100)
+    vulners_rate_limit_fallback_seconds: int = Field(default=60, ge=1, le=86400)
+    vulners_min_match_confidence: int = Field(default=70, ge=0, le=100)
+
     @field_validator("abuseipdb_api_key", mode="before")
     @classmethod
     def normalize_abuseipdb_api_key(cls, value):
@@ -56,12 +62,21 @@ class Settings(BaseSettings):
             return None
         return value
 
+    @field_validator("vulners_api_key", mode="before")
+    @classmethod
+    def normalize_vulners_api_key(cls, value):
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
     @model_validator(mode="after")
     def validate_abuseipdb_configuration(self) -> "Settings":
         if self.abuseipdb_enabled and self.abuseipdb_api_key is None:
             raise ValueError("ABUSEIPDB_ENABLED is true but ABUSEIPDB_API_KEY is not set")
         if self.virustotal_enabled and self.virustotal_api_key is None:
             raise ValueError("VIRUSTOTAL_ENABLED is true but VIRUSTOTAL_API_KEY is not set")
+        if self.vulners_enabled and self.vulners_api_key is None:
+            raise ValueError("VULNERS_ENABLED is true but VULNERS_API_KEY is not set")
         return self
 
     def prepare_directories(self) -> None:

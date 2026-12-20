@@ -30,9 +30,7 @@ class ResponseEngine:
     ) -> ResponseResult:
         entries: list[ResponseAuditEntry] = []
 
-        actions = self.policy.get_actions(
-            incident.risk_assessment.risk_level
-        )
+        actions = self.policy.get_actions(incident.risk_assessment.risk_level)
 
         for action in actions:
             if action == ResponseAction.LOG:

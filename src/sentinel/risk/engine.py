@@ -43,20 +43,13 @@ class RiskEngine:
             threat_intel_factor = RiskFactorInput(
                 factor=RiskFactor.THREAT_INTELLIGENCE,
                 status=RiskFactorStatus.UNKNOWN,
-                explanation=(
-                    "Threat Intelligence enrichment was not provided."
-                ),
+                explanation=("Threat Intelligence enrichment was not provided."),
             )
         elif threat_intel_factor.factor != RiskFactor.THREAT_INTELLIGENCE:
-            raise ValueError(
-                "threat_intel_factor must contain the "
-                "THREAT_INTELLIGENCE risk factor"
-            )
+            raise ValueError("threat_intel_factor must contain the THREAT_INTELLIGENCE risk factor")
 
         suricata_findings = [
-            finding
-            for finding in activity.findings
-            if finding.event_source == EventSource.SURICATA
+            finding for finding in activity.findings if finding.event_source == EventSource.SURICATA
         ]
 
         factors = [
@@ -66,9 +59,7 @@ class RiskEngine:
             RiskFactorInput(
                 factor=RiskFactor.REPEAT_EVENTS,
                 status=RiskFactorStatus.UNKNOWN,
-                explanation=(
-                    "Historical repeat-event analysis is not implemented yet."
-                ),
+                explanation=("Historical repeat-event analysis is not implemented yet."),
             ),
         ]
 
@@ -80,8 +71,7 @@ class RiskEngine:
             )
         except ValueError as exc:
             raise RiskAssessmentError(
-                "Cannot assess activity: no risk factors have sufficient "
-                "available evidence"
+                "Cannot assess activity: no risk factors have sufficient available evidence"
             ) from exc
 
     @classmethod
@@ -93,15 +83,10 @@ class RiskEngine:
             return RiskFactorInput(
                 factor=RiskFactor.SURICATA_SEVERITY,
                 status=RiskFactorStatus.UNKNOWN,
-                explanation=(
-                    "No Suricata findings are attached to this activity."
-                ),
+                explanation=("No Suricata findings are attached to this activity."),
             )
 
-        scored_findings = [
-            (cls._score_finding(finding), finding)
-            for finding in findings
-        ]
+        scored_findings = [(cls._score_finding(finding), finding) for finding in findings]
 
         highest_score, highest_finding = max(
             scored_findings,

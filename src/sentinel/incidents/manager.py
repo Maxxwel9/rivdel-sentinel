@@ -46,14 +46,10 @@ class IncidentManager:
         assessment = analysis.risk_assessment
 
         if assessment is None:
-            raise ValueError(
-                "Cannot create incident without a risk assessment"
-            )
+            raise ValueError("Cannot create incident without a risk assessment")
 
         if assessment.activity_id != analysis.activity.activity_id:
-            raise ValueError(
-                "Risk assessment does not belong to the analyzed activity"
-            )
+            raise ValueError("Risk assessment does not belong to the analyzed activity")
 
         now = datetime.now(UTC)
 
@@ -67,12 +63,8 @@ class IncidentManager:
 
         return Incident(
             activity_id=analysis.activity.activity_id,
-            event_ids=[
-                event.event_id for event in analysis.activity.events
-            ],
-            finding_ids=[
-                finding.finding_id for finding in analysis.activity.findings
-            ],
+            event_ids=[event.event_id for event in analysis.activity.events],
+            finding_ids=[finding.finding_id for finding in analysis.activity.findings],
             risk_assessment=assessment.model_copy(deep=True),
             status=IncidentStatus.NEW,
             status_history=[initial_change],
@@ -91,16 +83,11 @@ class IncidentManager:
 
         if new_status not in self.ALLOWED_TRANSITIONS[incident.status]:
             raise ValueError(
-                f"Transition from '{incident.status}' "
-                f"to '{new_status}' is not allowed"
+                f"Transition from '{incident.status}' to '{new_status}' is not allowed"
             )
 
-        if new_status in self.TERMINAL_STATUSES and not (
-            reason and reason.strip()
-        ):
-            raise ValueError(
-                "A non-empty reason is required for terminal statuses"
-            )
+        if new_status in self.TERMINAL_STATUSES and not (reason and reason.strip()):
+            raise ValueError("A non-empty reason is required for terminal statuses")
 
         now = datetime.now(UTC)
 

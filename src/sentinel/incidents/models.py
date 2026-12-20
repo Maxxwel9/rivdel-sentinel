@@ -79,20 +79,14 @@ class Incident(BaseModel):
             raise ValueError("Incident cannot contain duplicate finding IDs")
 
         if self.risk_assessment.activity_id != self.activity_id:
-            raise ValueError(
-                "Risk assessment activity ID must match incident activity ID"
-            )
+            raise ValueError("Risk assessment activity ID must match incident activity ID")
 
         if self.status_history[-1].to_status != self.status:
-            raise ValueError(
-                "Last status history entry must match current incident status"
-            )
+            raise ValueError("Last status history entry must match current incident status")
 
         for value in (self.created_at, self.updated_at):
             if value.tzinfo is None or value.utcoffset() is None:
-                raise ValueError(
-                    "Incident datetimes must include timezone information"
-                )
+                raise ValueError("Incident datetimes must include timezone information")
 
         if self.updated_at < self.created_at:
             raise ValueError("Updated time cannot precede creation time")

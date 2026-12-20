@@ -15,6 +15,8 @@ from sentinel.reporting import ReportingEngine
 from sentinel.response import ResponseEngine
 from sentinel.risk import RiskEngine, ThreatIntelAnalyzer
 from sentinel.threat_intel import AbuseIPDBClient, VirusTotalClient
+from sentinel.vulnerability_intel.analyzer import VulnerabilityAnalyzer
+from sentinel.vulnerability_intel.vulners import VulnersClient
 
 logger = logging.getLogger("sentinel")
 
@@ -37,6 +39,7 @@ def create_parser() -> argparse.ArgumentParser:
         "analyze",
         help="Analyze Suricata and Zeek log files",
     )
+
     analyze_parser.add_argument(
         "--suricata",
         action="append",
@@ -62,6 +65,22 @@ def create_parser() -> argparse.ArgumentParser:
         help="Zeek TSV log file; may be supplied multiple times",
     )
     analyze_parser.add_argument(
+        "--zeek-software-json",
+        action="append",
+        type=Path,
+        default=[],
+        metavar="FILE",
+        help="Zeek software.log JSON file; may be supplied multiple times",
+    )
+    analyze_parser.add_argument(
+        "--zeek-software-tsv",
+        action="append",
+        type=Path,
+        default=[],
+        metavar="FILE",
+        help="Zeek software.log TSV file; may be supplied multiple times",
+    )
+    analyze_parser.add_argument(
         "--rules",
         type=Path,
         default=Path(__file__).resolve().parent / "detection" / "default_rules.toml",
@@ -78,11 +97,24 @@ def create_parser() -> argparse.ArgumentParser:
         help="Report filename prefix (default: sentinel-report)",
     )
     analyze_parser.add_argument(
+        "--min-cvss",
+        type=float,
+        default=0.0,
+        metavar="SCORE",
+        help="Minimum CVSS score included in host risk assessment (0.0-10.0; default: 0.0)",
+    )
+    analyze_parser.add_argument(
+        "--report-format",
+        choices=("json", "csv", "both"),
+        default="both",
+        help="Tabular report format (default: both); PNG chart is always generated",
+    )
+    analyze_parser.add_argument(
         "--block-candidate",
         action="append",
         default=[],
         metavar="IP",
-        help=("Explicit IP candidate for simulated blocking; may be supplied multiple times"),
+        help="Explicit IP candidate for simulated blocking; may be supplied multiple times",
     )
     analyze_parser.add_argument(
         "--actor",
@@ -119,6 +151,7 @@ def _configure_logging(settings: Settings) -> None:
 def _build_pipeline(
     settings: Settings,
     rules_path: Path,
+    min_cvss_score: float = 0.0,
 ) -> AnalysisPipeline:
     registry = RuleRegistry.from_file(rules_path)
     detection_engine = DetectionEngine(registry)
@@ -137,22 +170,41 @@ def _build_pipeline(
 
     threat_intel_analyzer = ThreatIntelAnalyzer(providers) if providers else None
 
+    vulners_client = (
+        VulnersClient(settings) if getattr(settings, "vulners_enabled", False) else None
+    )
+
+    vulnerability_analyzer = VulnerabilityAnalyzer(
+        min_match_confidence=getattr(settings, "vulners_min_match_confidence", 70),
+        min_cvss_score=min_cvss_score,
+    )
+
     return AnalysisPipeline(
         detection_engine=detection_engine,
         correlation_engine=correlation_engine,
         risk_engine=risk_engine,
         threat_intel_analyzer=threat_intel_analyzer,
+        vulners_client=vulners_client,
+        vulnerability_analyzer=vulnerability_analyzer,
     )
 
 
 async def _analyze_and_close(
     pipeline: AnalysisPipeline,
     events,
+    software_observations=(),
 ) -> PipelineResult:
     try:
+        if software_observations:
+            return await pipeline.analyze(
+                events,
+                software_observations=software_observations,
+            )
+
         return await pipeline.analyze(events)
     finally:
         analyzer = pipeline.threat_intel_analyzer
+
         if analyzer is not None:
             providers = [
                 provider
@@ -172,13 +224,22 @@ async def _analyze_and_close(
                         result,
                     )
 
+        vulners_client = getattr(pipeline, "vulners_client", None)
+
+        if vulners_client is not None:
+            try:
+                await pipeline.vulners_client.aclose()
+            except Exception:
+                logger.exception("Failed to close Vulners client")
+
 
 def _print_ingestion_summary(result: IngestionResult) -> None:
     print("\nIngestion")
-    print(f"  Files attempted:  {result.files_attempted}")
-    print(f"  Files processed:  {result.files_processed}")
-    print(f"  Files failed:     {result.files_failed}")
+    print(f"  Files attempted:          {result.files_attempted}")
+    print(f"  Files processed:          {result.files_processed}")
+    print(f"  Files failed:             {result.files_failed}")
     print(f"  Events collected: {result.events_collected}")
+    print(f"  Software observations:   {result.software_observations_collected}")
 
     for error in result.errors:
         logger.warning(
@@ -202,9 +263,12 @@ def _print_analysis_summary(
     print(f"  Unassessed activities: {result.unassessed_activity_count}")
     print(f"  Incidents created:     {incident_count}")
     print(f"  Responses executed:    {response_count}")
+    print(f"  Software observations: {len(result.software_observations)}")
+    print(f"  Vulnerability audits:  {len(result.vulnerability_audits)}")
+    print(f"  Host assessments:      {len(result.vulnerability_assessments)}")
 
     if result.activities:
-        print("\nRisk distribution")
+        print("\nNetwork risk distribution")
         for level in ("low", "medium", "high", "critical"):
             count = sum(
                 analysis.risk_assessment is not None
@@ -212,6 +276,22 @@ def _print_analysis_summary(
                 for analysis in result.activities
             )
             print(f"  {level.upper():10} {count}")
+
+    if result.vulnerability_assessments:
+        print("\nVulnerability risk by host")
+        for assessment in result.vulnerability_assessments:
+            score = (
+                f"{assessment.risk_score:.1f}" if assessment.risk_score is not None else "UNKNOWN"
+            )
+            level = (
+                assessment.risk_level.value.upper()
+                if assessment.risk_level is not None
+                else "UNKNOWN"
+            )
+            print(
+                f"  {assessment.host}: {score} / {level} "
+                f"({assessment.vulnerability_count} vulnerabilities)"
+            )
 
 
 def _run_analysis(args: argparse.Namespace, settings: Settings) -> int:
@@ -222,15 +302,28 @@ def _run_analysis(args: argparse.Namespace, settings: Settings) -> int:
         suricata_files=args.suricata,
         zeek_json_files=args.zeek_json,
         zeek_tsv_files=args.zeek_tsv,
+        zeek_software_json_files=args.zeek_software_json,
+        zeek_software_tsv_files=args.zeek_software_tsv,
     )
     _print_ingestion_summary(ingestion)
 
-    if not ingestion.events:
-        logger.error("No events were collected. Analysis cannot continue.")
+    if not ingestion.events and not ingestion.software_observations:
+        logger.error("No events were collected: no network events or software observations.")
         return 1
 
-    pipeline = _build_pipeline(settings, args.rules)
-    pipeline_result = asyncio.run(_analyze_and_close(pipeline, ingestion.events))
+    if not 0 <= args.min_cvss <= 10:
+        logger.error("--min-cvss must be between 0.0 and 10.0")
+        return 2
+
+    pipeline = _build_pipeline(settings, args.rules, min_cvss_score=args.min_cvss)
+
+    pipeline_result = asyncio.run(
+        _analyze_and_close(
+            pipeline,
+            ingestion.events,
+            ingestion.software_observations,
+        )
+    )
 
     incident_manager = IncidentManager()
     response_engine = ResponseEngine()
@@ -262,6 +355,7 @@ def _run_analysis(args: argparse.Namespace, settings: Settings) -> int:
         incidents=incidents,
         responses=responses,
         filename_prefix=args.output_prefix,
+        report_format=args.report_format,
     )
 
     _print_analysis_summary(
@@ -271,8 +365,10 @@ def _run_analysis(args: argparse.Namespace, settings: Settings) -> int:
     )
 
     print("\nReports")
-    print(f"  JSON: {artifacts.json_path}")
-    print(f"  CSV:  {artifacts.csv_path}")
+    if artifacts.json_path is not None:
+        print(f"  JSON: {artifacts.json_path}")
+    if artifacts.csv_path is not None:
+        print(f"  CSV:  {artifacts.csv_path}")
     print(f"  PNG:  {artifacts.chart_path}")
 
     if ingestion.files_failed:
@@ -323,7 +419,6 @@ def main() -> int:
             logger.info("Configuration loaded successfully")
             print(f"Application: {settings.app_name}")
             print(f"Environment: {settings.app_env}")
-            print(f"Database: {settings.database_url}")
             print("Configuration: OK")
             return 0
         except Exception as exc:
@@ -335,7 +430,7 @@ def main() -> int:
             settings = get_settings()
             return _run_web(args, settings)
         except KeyboardInterrupt:
-            print("\\nDashboard stopped.")
+            print("\nDashboard stopped.")
             return 0
         except Exception as exc:
             logger.exception("Dashboard failed")
@@ -343,9 +438,17 @@ def main() -> int:
             return 1
 
     if args.command == "analyze":
-        if not (args.suricata or args.zeek_json or args.zeek_tsv):
+        if not (
+            args.suricata
+            or args.zeek_json
+            or args.zeek_tsv
+            or args.zeek_software_json
+            or args.zeek_software_tsv
+        ):
             parser.error(
-                "analyze requires at least one input file: --suricata, --zeek-json or --zeek-tsv"
+                "analyze requires at least one input file: "
+                "--suricata, --zeek-json, --zeek-tsv, "
+                "--zeek-software-json or --zeek-software-tsv"
             )
 
         try:

@@ -12,6 +12,7 @@ from sentinel.models.enums import (
 )
 from sentinel.models.event import NormalizedEvent
 from sentinel.models.finding import DetectionFinding
+from sentinel.models.software import SoftwareObservation
 
 __all__ = [
     "DetectionCategory",
@@ -26,4 +27,5 @@ __all__ = [
     "BehavioralActivity",
     "CorrelatedActivity",
     "CorrelationMethod",
+    "SoftwareObservation",
 ]

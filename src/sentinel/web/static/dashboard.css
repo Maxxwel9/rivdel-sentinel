@@ -251,8 +251,46 @@ code { color: var(--accent); font-family: 'DM Mono', monospace; }
     list-style: none;
 }
 .activity-item summary::-webkit-details-marker { display: none; }
-.activity-id { flex: 1; overflow: hidden; text-overflow: ellipsis; font: 10px 'DM Mono', monospace; color: #bdc9d6; }
-.activity-events { color: var(--faint); font: 9px 'DM Mono', monospace; }
+.activity-route {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: 7px;
+}
+
+.activity-endpoint {
+    color: #dce7f1;
+    font: 11px 'DM Mono', monospace;
+}
+
+.activity-arrow {
+    color: var(--accent);
+    font-size: 13px;
+}
+
+.activity-protocol {
+    padding: 3px 6px;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    color: var(--muted);
+    font: 9px 'DM Mono', monospace;
+}
+
+.activity-id {
+    flex-basis: 100%;
+    overflow: hidden;
+    color: var(--faint);
+    font: 8px 'DM Mono', monospace;
+    text-overflow: ellipsis;
+}
+
+.activity-events {
+    flex-shrink: 0;
+    color: var(--faint);
+    font: 9px 'DM Mono', monospace;
+}
 .risk-pill { padding: 4px 7px; border-radius: 3px; font: 9px 'DM Mono', monospace; }
 .risk-pill-low { color: var(--accent); background: rgba(85,224,176,.1); }
 .risk-pill-medium { color: var(--yellow); background: rgba(233,211,107,.1); }

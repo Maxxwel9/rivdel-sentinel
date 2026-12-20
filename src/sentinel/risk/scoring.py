@@ -36,17 +36,13 @@ class RiskScoringConfig(BaseModel):
         actual = set(self.weights)
 
         if actual != expected:
-            raise ValueError(
-                "Weights must define every risk factor exactly once"
-            )
+            raise ValueError("Weights must define every risk factor exactly once")
 
         if any(weight <= 0 for weight in self.weights.values()):
             raise ValueError("Risk factor weights must be positive")
 
         if not self.medium_min < self.high_min < self.critical_min:
-            raise ValueError(
-                "Risk thresholds must satisfy medium < high < critical"
-            )
+            raise ValueError("Risk thresholds must satisfy medium < high < critical")
 
         return self
 
@@ -75,22 +71,13 @@ def calculate_risk(
         raise ValueError("Duplicate risk factors are not allowed")
 
     if set(factor_names) != set(RiskFactor):
-        raise ValueError(
-            "Every risk factor must be supplied, including unknown factors"
-        )
+        raise ValueError("Every risk factor must be supplied, including unknown factors")
 
     total_weight = sum(scoring_config.weights.values())
 
-    available = [
-        factor
-        for factor in factors
-        if factor.status == RiskFactorStatus.AVAILABLE
-    ]
+    available = [factor for factor in factors if factor.status == RiskFactorStatus.AVAILABLE]
 
-    available_weight = sum(
-        scoring_config.weights[factor.factor]
-        for factor in available
-    )
+    available_weight = sum(scoring_config.weights[factor.factor] for factor in available)
 
     if available_weight <= 0:
         raise ValueError("Cannot calculate risk without available factors")

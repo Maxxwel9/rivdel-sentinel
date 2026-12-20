@@ -43,9 +43,7 @@ class DetectionRule(BaseModel):
     enabled: bool = True
 
     # Maps source event severity to finding severity.
-    severity_map: dict[int, DetectionSeverity] = Field(
-        default_factory=dict
-    )
+    severity_map: dict[int, DetectionSeverity] = Field(default_factory=dict)
 
     # Optional fixed severity for events without source severity.
     finding_severity: DetectionSeverity | None = None
@@ -75,9 +73,7 @@ class DetectionRule(BaseModel):
     @model_validator(mode="after")
     def validate_severity_configuration(self) -> "DetectionRule":
         if not self.severity_map and self.finding_severity is None:
-            raise ValueError(
-                "A rule must define severity_map or finding_severity"
-            )
+            raise ValueError("A rule must define severity_map or finding_severity")
 
         return self
 
@@ -105,29 +101,18 @@ class RuleRegistry:
             with file_path.open("rb") as file:
                 data = tomllib.load(file)
         except OSError as exc:
-            raise RuleConfigError(
-                f"Cannot open rules file: {file_path}"
-            ) from exc
+            raise RuleConfigError(f"Cannot open rules file: {file_path}") from exc
         except tomllib.TOMLDecodeError as exc:
-            raise RuleConfigError(
-                f"Invalid TOML in rules file: {file_path}"
-            ) from exc
+            raise RuleConfigError(f"Invalid TOML in rules file: {file_path}") from exc
 
         raw_rules = data.get("rules")
 
         if not isinstance(raw_rules, list):
-            raise RuleConfigError(
-                "Rules file must contain an array of [[rules]] sections"
-            )
+            raise RuleConfigError("Rules file must contain an array of [[rules]] sections")
 
         try:
-            rules = [
-                DetectionRule.model_validate(raw_rule)
-                for raw_rule in raw_rules
-            ]
+            rules = [DetectionRule.model_validate(raw_rule) for raw_rule in raw_rules]
         except ValidationError as exc:
-            raise RuleConfigError(
-                f"Invalid detection rule configuration: {exc}"
-            ) from exc
+            raise RuleConfigError(f"Invalid detection rule configuration: {exc}") from exc
 
         return cls(rules)

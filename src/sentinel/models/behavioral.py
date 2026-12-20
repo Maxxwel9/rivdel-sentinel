@@ -31,9 +31,7 @@ class BehavioralActivity(BaseModel):
 
     match_reasons: list[str] = Field(min_length=1)
 
-    created_at: datetime = Field(
-        default_factory=lambda: datetime.now(UTC)
-    )
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @field_validator("events")
     @classmethod
@@ -44,9 +42,7 @@ class BehavioralActivity(BaseModel):
         event_ids = [event.event_id for event in value]
 
         if len(event_ids) != len(set(event_ids)):
-            raise ValueError(
-                "Behavioral activity cannot contain duplicate events"
-            )
+            raise ValueError("Behavioral activity cannot contain duplicate events")
 
         return value
 
@@ -59,9 +55,7 @@ class BehavioralActivity(BaseModel):
         finding_ids = [finding.finding_id for finding in value]
 
         if len(finding_ids) != len(set(finding_ids)):
-            raise ValueError(
-                "Behavioral activity cannot contain duplicate findings"
-            )
+            raise ValueError("Behavioral activity cannot contain duplicate findings")
 
         return value
 
@@ -74,9 +68,7 @@ class BehavioralActivity(BaseModel):
         normalized = [reason.strip() for reason in value]
 
         if any(not reason for reason in normalized):
-            raise ValueError(
-                "Match reasons cannot contain empty strings"
-            )
+            raise ValueError("Match reasons cannot contain empty strings")
 
         return normalized
 
@@ -84,9 +76,7 @@ class BehavioralActivity(BaseModel):
     @classmethod
     def validate_timezone(cls, value: datetime) -> datetime:
         if value.tzinfo is None or value.utcoffset() is None:
-            raise ValueError(
-                "Datetime must include timezone information"
-            )
+            raise ValueError("Datetime must include timezone information")
 
         return value
 
@@ -96,9 +86,7 @@ class BehavioralActivity(BaseModel):
 
         for finding in self.findings:
             if finding.event_id not in event_ids:
-                raise ValueError(
-                    "Finding references an event outside this activity"
-                )
+                raise ValueError("Finding references an event outside this activity")
 
         return self
 
@@ -106,20 +94,12 @@ class BehavioralActivity(BaseModel):
     def time_delta_seconds(self) -> float:
         """Return the time span covered by this behavioral activity."""
 
-        timestamps = [
-            event.observed_at
-            for event in self.events
-        ]
+        timestamps = [event.observed_at for event in self.events]
 
-        return (
-            max(timestamps) - min(timestamps)
-        ).total_seconds()
+        return (max(timestamps) - min(timestamps)).total_seconds()
 
     @property
     def pattern_ids(self) -> list[str]:
         """Return unique detection rule identifiers."""
 
-        return sorted({
-            finding.rule_id
-            for finding in self.findings
-        })
+        return sorted({finding.rule_id for finding in self.findings})

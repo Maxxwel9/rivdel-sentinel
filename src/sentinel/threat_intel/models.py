@@ -58,26 +58,18 @@ class ThreatIntelResult(BaseModel):
         cls,
         value: datetime | None,
     ) -> datetime | None:
-        if value is not None and (
-            value.tzinfo is None or value.utcoffset() is None
-        ):
+        if value is not None and (value.tzinfo is None or value.utcoffset() is None):
             raise ValueError("Datetime must include timezone information")
         return value
 
     def model_post_init(self, __context: Any) -> None:
         if self.status == ThreatIntelStatus.CHECKED:
             if self.confidence_score is None:
-                raise ValueError(
-                    "Checked result must include a confidence score"
-                )
+                raise ValueError("Checked result must include a confidence score")
 
         elif self.confidence_score is not None:
-            raise ValueError(
-                "Only checked results may include a confidence score"
-            )
+            raise ValueError("Only checked results may include a confidence score")
 
         if self.status != ThreatIntelStatus.UNKNOWN:
             if self.error_code is not None or self.error_message is not None:
-                raise ValueError(
-                    "Error details are only valid for unknown results"
-                )
+                raise ValueError("Error details are only valid for unknown results")

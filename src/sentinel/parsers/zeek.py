@@ -20,9 +20,6 @@ from sentinel.parsers.exceptions import EventParseError
 logger = logging.getLogger(__name__)
 
 
-
-
-
 TRANSPORT_PROTOCOL_MAP = {
     "tcp": TransportProtocol.TCP,
     "udp": TransportProtocol.UDP,
@@ -84,9 +81,7 @@ def _parse_timestamp(value: Any) -> datetime:
                 raise EventParseError("Timestamp is out of range") from exc
 
         try:
-            timestamp = datetime.fromisoformat(
-                normalized.replace("Z", "+00:00")
-            )
+            timestamp = datetime.fromisoformat(normalized.replace("Z", "+00:00"))
         except ValueError as exc:
             raise EventParseError(f"Invalid timestamp: {value}") from exc
 
@@ -96,6 +91,7 @@ def _parse_timestamp(value: Any) -> datetime:
         return timestamp.astimezone(UTC)
 
     raise EventParseError("Missing or invalid timestamp")
+
 
 def _optional_int(value: Any, field_name: str) -> int | None:
     if value is None:
@@ -110,9 +106,7 @@ def _optional_int(value: Any, field_name: str) -> int | None:
         try:
             result = int(value)
         except ValueError as exc:
-            raise EventParseError(
-                f"Invalid integer field: {field_name}"
-            ) from exc
+            raise EventParseError(f"Invalid integer field: {field_name}") from exc
     else:
         raise EventParseError(f"Invalid integer field: {field_name}")
 
@@ -132,9 +126,7 @@ def _optional_float(value: Any, field_name: str) -> float | None:
     try:
         result = float(value)
     except (TypeError, ValueError) as exc:
-        raise EventParseError(
-            f"Invalid numeric field: {field_name}"
-        ) from exc
+        raise EventParseError(f"Invalid numeric field: {field_name}") from exc
 
     if not math.isfinite(result):
         raise EventParseError(f"Invalid numeric field: {field_name}")
@@ -216,11 +208,7 @@ def _normalize_zeek_record(record: dict[str, Any]) -> NormalizedEvent:
         packets_total = (orig_pkts or 0) + (resp_pkts or 0)
 
     metadata = {
-        "zeek": {
-            key: value
-            for key, value in record.items()
-            if value is not None
-        },
+        "zeek": {key: value for key, value in record.items() if value is not None},
         "orig_bytes": orig_bytes,
         "resp_bytes": resp_bytes,
         "orig_pkts": orig_pkts,
@@ -299,11 +287,12 @@ def parse_zeek_json_file(
             yield event
 
 
-def parse_zeek_tsv_file(
+def _iter_zeek_tsv_records(
     path: str | Path,
     *,
     strict: bool = False,
-) -> Iterator[NormalizedEvent]:
+) -> Iterator[tuple[int, dict[str, Any]]]:
+    """Read generic records from a Zeek TSV log."""
     file_path = Path(path)
 
     try:
@@ -324,17 +313,16 @@ def parse_zeek_tsv_file(
                 continue
 
             if line.startswith("#separator"):
-                raw_separator = line[len("#separator"):].strip()
+                raw_separator = line[len("#separator") :].strip()
                 separator = _decode_zeek_escapes(raw_separator)
+
                 if not separator:
-                    raise EventParseError(
-                        f"{file_path}:{line_number}: empty separator"
-                    )
+                    raise EventParseError(f"{file_path}:{line_number}: empty separator")
+
                 continue
 
             if line.startswith("#"):
                 parts = line.split(separator)
-
                 directive = parts[0]
 
                 if directive == "#fields":
@@ -347,10 +335,7 @@ def parse_zeek_tsv_file(
                 continue
 
             if fields is None:
-                message = (
-                    f"{file_path}:{line_number}: data encountered "
-                    "before #fields header"
-                )
+                message = f"{file_path}:{line_number}: data encountered before #fields header"
 
                 if strict:
                     raise EventParseError(message)
@@ -358,25 +343,25 @@ def parse_zeek_tsv_file(
                 logger.warning(message)
                 continue
 
-            values = line.split(separator)
-
             try:
+                values = line.split(separator)
+
                 if len(values) != len(fields):
-                    raise EventParseError(
-                        f"Expected {len(fields)} fields, got {len(values)}"
-                    )
+                    raise EventParseError(f"Expected {len(fields)} fields, got {len(values)}")
 
                 record: dict[str, Any] = {}
 
-                for field_name, raw_value in zip(fields, values, strict=True):
+                for field_name, raw_value in zip(
+                    fields,
+                    values,
+                    strict=True,
+                ):
                     value = _decode_zeek_escapes(raw_value)
 
-                    if value == unset_field or value == empty_field:
+                    if value in (unset_field, empty_field):
                         record[field_name] = None
                     else:
                         record[field_name] = value
-
-                event = _normalize_zeek_record(record)
 
             except (EventParseError, ValueError) as exc:
                 message = f"{file_path}:{line_number}: {exc}"
@@ -387,4 +372,31 @@ def parse_zeek_tsv_file(
                 logger.warning(message)
                 continue
 
-            yield event
+            yield line_number, record
+
+
+def parse_zeek_tsv_file(
+    path: str | Path,
+    *,
+    strict: bool = False,
+) -> Iterator[NormalizedEvent]:
+    """Parse Zeek TSV connection records."""
+    file_path = Path(path)
+
+    for line_number, record in _iter_zeek_tsv_records(
+        file_path,
+        strict=strict,
+    ):
+        try:
+            event = _normalize_zeek_record(record)
+
+        except (EventParseError, ValueError) as exc:
+            message = f"{file_path}:{line_number}: {exc}"
+
+            if strict:
+                raise EventParseError(message) from exc
+
+            logger.warning(message)
+            continue
+
+        yield event

@@ -1,0 +1,5 @@
+{"ts": 1797768301.0, "host": "192.0.2.20", "host_p": 443, "software_type": "SERVER", "name": "nginx", "version": {"major": 1, "minor": 24, "minor2": 0}, "unparsed_version": null, "uid": "CDEMOSOFTWARE001"}
+{"ts": 1797768302.0, "host": "192.0.2.20", "host_p": 443, "software_type": "SERVER", "name": "OpenSSL", "version": {"major": 3, "minor": 0, "minor2": 13}, "unparsed_version": null, "uid": "CDEMOSOFTWARE002"}
+{"ts": 1797768303.0, "host": "192.0.2.30", "host_p": 443, "software_type": "SERVER", "name": "Apache httpd", "version": {"major": 2, "minor": 4, "minor2": 49}, "unparsed_version": null, "uid": "CDEMOSOFTWARE003"}
+{"ts": 1797768304.0, "host": "192.0.2.30", "host_p": 22, "software_type": "SERVER", "name": "OpenSSH", "version": {"major": 9, "minor": 6}, "unparsed_version": null, "uid": "CDEMOSOFTWARE004"}
+{"ts": 1797768305.0, "host": "192.0.2.40", "host_p": 5432, "software_type": "SERVER", "name": "PostgreSQL", "version": {"major": 16, "minor": 1}, "unparsed_version": null, "uid": "CDEMOSOFTWARE005"}

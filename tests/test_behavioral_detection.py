@@ -30,9 +30,7 @@ def make_connection(
     event_type: EventType = EventType.NETWORK_CONNECTION,
     seconds: int | None = None,
 ) -> NormalizedEvent:
-    observed_at = BASE_TIME + timedelta(
-        seconds=index if seconds is None else seconds
-    )
+    observed_at = BASE_TIME + timedelta(seconds=index if seconds is None else seconds)
 
     return NormalizedEvent(
         source=source,
@@ -60,10 +58,7 @@ def make_detector(**kwargs) -> BehavioralDetector:
 
 def test_detects_port_scan():
     detector = make_detector(port_scan_threshold=5)
-    events = [
-        make_connection(index=index, dst_port=1000 + index)
-        for index in range(5)
-    ]
+    events = [make_connection(index=index, dst_port=1000 + index) for index in range(5)]
 
     findings = detector.detect(events)
 
@@ -81,10 +76,7 @@ def test_port_scan_becomes_high_at_configured_multiplier():
         port_scan_threshold=5,
         high_severity_multiplier=2,
     )
-    events = [
-        make_connection(index=index, dst_port=1000 + index)
-        for index in range(10)
-    ]
+    events = [make_connection(index=index, dst_port=1000 + index) for index in range(10)]
 
     findings = detector.detect(events)
 
@@ -94,10 +86,7 @@ def test_port_scan_becomes_high_at_configured_multiplier():
 
 def test_does_not_detect_port_scan_below_threshold():
     detector = make_detector(port_scan_threshold=5)
-    events = [
-        make_connection(index=index, dst_port=1000 + index)
-        for index in range(4)
-    ]
+    events = [make_connection(index=index, dst_port=1000 + index) for index in range(4)]
 
     assert detector.detect(events) == []
 
@@ -161,10 +150,7 @@ def test_detects_repeated_connection_failures():
 
 def test_successful_connections_do_not_trigger_failure_detection():
     detector = make_detector(connection_failure_threshold=3)
-    events = [
-        make_connection(index=index, conn_state="SF")
-        for index in range(5)
-    ]
+    events = [make_connection(index=index, conn_state="SF") for index in range(5)]
 
     assert detector.detect(events) == []
 
@@ -242,10 +228,7 @@ def test_detection_engine_includes_behavioral_findings():
         registry,
         behavioral_detector=make_detector(port_scan_threshold=3),
     )
-    events = [
-        make_connection(index=index, dst_port=1000 + index)
-        for index in range(3)
-    ]
+    events = [make_connection(index=index, dst_port=1000 + index) for index in range(3)]
 
     findings = engine.detect(events)
 
@@ -271,9 +254,7 @@ def test_sliding_window_detects_pattern_across_old_window_boundary():
     assert len(findings) == 1
     assert findings[0].rule_id == "BEHAVIOR-PORT-SCAN"
     assert findings[0].evidence["unique_destination_ports"] == 4
-    assert findings[0].evidence["event_ids"] == [
-        str(event.event_id) for event in events[1:]
-    ]
+    assert findings[0].evidence["event_ids"] == [str(event.event_id) for event in events[1:]]
 
 
 def test_overlapping_qualifying_windows_do_not_duplicate_one_burst():
@@ -349,9 +330,7 @@ def test_connection_state_reads_nested_zeek_metadata():
 
 
 def test_connection_state_reads_flat_metadata_fallback():
-    event = make_connection(index=0).model_copy(
-        update={"metadata": {"conn_state": " rej "}}
-    )
+    event = make_connection(index=0).model_copy(update={"metadata": {"conn_state": " rej "}})
 
     assert BehavioralDetector._connection_state(event) == "REJ"
 

@@ -1,4 +1,3 @@
-
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -34,9 +33,7 @@ class NormalizedEvent(BaseModel):
     event_type: EventType
 
     observed_at: datetime
-    ingested_at: datetime = Field(
-        default_factory=lambda: datetime.now(UTC)
-    )
+    ingested_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     sensor: str = "unknown"
     source_event_id: str | None = None
@@ -81,4 +78,3 @@ class NormalizedEvent(BaseModel):
             raise ValueError("Sensor name cannot be empty")
 
         return value
-

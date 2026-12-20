@@ -39,9 +39,7 @@ class DetectionFinding(BaseModel):
     evidence: dict[str, Any] = Field(default_factory=dict)
     matched_conditions: list[str] = Field(default_factory=list)
 
-    detected_at: datetime = Field(
-        default_factory=lambda: datetime.now(UTC)
-    )
+    detected_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @field_validator("detected_at")
     @classmethod

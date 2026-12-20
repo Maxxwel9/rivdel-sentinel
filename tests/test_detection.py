@@ -1,4 +1,3 @@
-
 from datetime import UTC, datetime
 
 import pytest
@@ -80,9 +79,7 @@ def test_detection_engine_detects_suricata_alert(tmp_path):
     assert findings[0].severity == DetectionSeverity.HIGH
     assert findings[0].rule_id == "SURICATA-001"
     assert findings[0].evidence["source_severity"] == 1
-    assert findings[0].evidence["alert"]["signature"] == (
-        "ET SCAN Test Signature"
-    )
+    assert findings[0].evidence["alert"]["signature"] == ("ET SCAN Test Signature")
 
 
 @pytest.mark.parametrize(
@@ -139,6 +136,7 @@ def test_detection_engine_ignores_unmapped_severity(tmp_path):
     engine = DetectionEngine(RuleRegistry.from_file(rules_file))
 
     assert engine.detect([make_alert(severity=3)]) == []
+
 
 def test_rule_registry_rejects_duplicate_ids(tmp_path):
     rules_file = tmp_path / "rules.toml"

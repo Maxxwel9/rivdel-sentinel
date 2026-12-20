@@ -1,4 +1,3 @@
-
 import json
 import logging
 from collections.abc import Iterator
@@ -17,9 +16,6 @@ from sentinel.models import (
 from sentinel.parsers.exceptions import EventParseError
 
 logger = logging.getLogger(__name__)
-
-
-
 
 
 EVENT_TYPE_MAP = {
@@ -123,18 +119,10 @@ def parse_suricata_line(line: str) -> NormalizedEvent | None:
     duration_seconds = None
 
     if raw_event_type == "flow":
-        bytes_to_server = _optional_int(
-            flow.get("bytes_toserver"), "flow.bytes_toserver"
-        )
-        bytes_to_client = _optional_int(
-            flow.get("bytes_toclient"), "flow.bytes_toclient"
-        )
-        packets_to_server = _optional_int(
-            flow.get("pkts_toserver"), "flow.pkts_toserver"
-        )
-        packets_to_client = _optional_int(
-            flow.get("pkts_toclient"), "flow.pkts_toclient"
-        )
+        bytes_to_server = _optional_int(flow.get("bytes_toserver"), "flow.bytes_toserver")
+        bytes_to_client = _optional_int(flow.get("bytes_toclient"), "flow.bytes_toclient")
+        packets_to_server = _optional_int(flow.get("pkts_toserver"), "flow.pkts_toserver")
+        packets_to_client = _optional_int(flow.get("pkts_toclient"), "flow.pkts_toclient")
 
         if bytes_to_server is not None or bytes_to_client is not None:
             bytes_total = (bytes_to_server or 0) + (bytes_to_client or 0)
@@ -142,9 +130,7 @@ def parse_suricata_line(line: str) -> NormalizedEvent | None:
         if packets_to_server is not None or packets_to_client is not None:
             packets_total = (packets_to_server or 0) + (packets_to_client or 0)
 
-        duration_seconds = _optional_float(
-            flow.get("age"), "flow.age"
-        )
+        duration_seconds = _optional_float(flow.get("age"), "flow.age")
 
     metadata: dict[str, Any] = {
         "suricata_event_type": raw_event_type,
@@ -220,4 +206,3 @@ def parse_suricata_file(
 
             if event is not None:
                 yield event
-

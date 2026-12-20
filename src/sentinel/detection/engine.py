@@ -21,9 +21,7 @@ class DetectionEngine:
         behavioral_detector: BehavioralDetector | None = None,
     ) -> None:
         self.registry = registry
-        self.behavioral_detector = (
-            behavioral_detector or BehavioralDetector()
-        )
+        self.behavioral_detector = behavioral_detector or BehavioralDetector()
 
     def detect(
         self,
@@ -52,9 +50,7 @@ class DetectionEngine:
                     if event.severity is None:
                         continue
 
-                    finding_severity = rule.severity_map.get(
-                        event.severity
-                    )
+                    finding_severity = rule.severity_map.get(event.severity)
 
                     if finding_severity is None:
                         continue
@@ -67,10 +63,7 @@ class DetectionEngine:
                     for condition in rule.conditions
                 ]
 
-                if any(
-                    not matched
-                    for _, matched, _ in evaluated_conditions
-                ):
+                if any(not matched for _, matched, _ in evaluated_conditions):
                     continue
 
                 matched_conditions = [
@@ -79,19 +72,13 @@ class DetectionEngine:
                 ]
 
                 if event.severity is not None:
-                    matched_conditions.append(
-                        f"severity == {event.severity}"
-                    )
+                    matched_conditions.append(f"severity == {event.severity}")
 
                 if rule.require_signature:
                     matched_conditions.append("signature is present")
 
                 matched_conditions.extend(
-                    (
-                        f"{condition.field} "
-                        f"{condition.operator.value} "
-                        f"{condition.value!r}"
-                    )
+                    (f"{condition.field} {condition.operator.value} {condition.value!r}")
                     for condition, _, _ in evaluated_conditions
                 )
 
@@ -110,24 +97,17 @@ class DetectionEngine:
                             "source_severity": event.severity,
                             "signature": event.signature,
                             "category": event.category,
-                            "src_ip": (
-                                str(event.src_ip) if event.src_ip else None
-                            ),
-                            "dst_ip": (
-                                str(event.dst_ip) if event.dst_ip else None
-                            ),
+                            "src_ip": (str(event.src_ip) if event.src_ip else None),
+                            "dst_ip": (str(event.dst_ip) if event.dst_ip else None),
                             "src_port": event.src_port,
                             "dst_port": event.dst_port,
                             "transport_protocol": (
-                                str(event.transport_protocol)
-                                if event.transport_protocol
-                                else None
+                                str(event.transport_protocol) if event.transport_protocol else None
                             ),
                             "alert": event.metadata.get("alert"),
                             "conditions": [
                                 condition_evidence(condition, actual)
-                                for condition, _, actual
-                                in evaluated_conditions
+                                for condition, _, actual in evaluated_conditions
                             ],
                         },
                         matched_conditions=matched_conditions,

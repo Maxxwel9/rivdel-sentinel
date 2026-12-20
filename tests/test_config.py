@@ -163,3 +163,102 @@ def test_virustotal_rejects_invalid_concurrency(concurrency):
             _env_file=None,
             virustotal_max_concurrent_requests=concurrency,
         )
+
+
+def test_vulners_is_disabled_by_default():
+    settings = Settings(_env_file=None)
+
+    assert settings.vulners_enabled is False
+    assert settings.vulners_api_key is None
+    assert settings.vulners_timeout_seconds == 15.0
+    assert settings.vulners_cache_ttl_seconds == 86400
+    assert settings.vulners_max_concurrent_requests == 2
+
+
+def test_vulners_accepts_valid_configuration():
+    settings = Settings(
+        _env_file=None,
+        vulners_enabled=True,
+        vulners_api_key="test-vulners-key",
+        vulners_timeout_seconds=20,
+        vulners_cache_ttl_seconds=3600,
+        vulners_max_concurrent_requests=3,
+    )
+
+    assert settings.vulners_enabled is True
+    assert settings.vulners_api_key.get_secret_value() == "test-vulners-key"
+    assert settings.vulners_timeout_seconds == 20
+    assert settings.vulners_cache_ttl_seconds == 3600
+    assert settings.vulners_max_concurrent_requests == 3
+
+
+def test_vulners_enabled_requires_api_key():
+    with pytest.raises(
+        ValidationError,
+        match="VULNERS_API_KEY is not set",
+    ):
+        Settings(
+            _env_file=None,
+            vulners_enabled=True,
+        )
+
+
+def test_empty_vulners_api_key_is_treated_as_missing():
+    settings = Settings(
+        _env_file=None,
+        vulners_api_key="   ",
+    )
+
+    assert settings.vulners_api_key is None
+
+
+@pytest.mark.parametrize("timeout", [0, -1, 121])
+def test_vulners_rejects_invalid_timeout(timeout):
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            vulners_timeout_seconds=timeout,
+        )
+
+
+@pytest.mark.parametrize("ttl", [-1, 604801])
+def test_vulners_rejects_invalid_cache_ttl(ttl):
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            vulners_cache_ttl_seconds=ttl,
+        )
+
+
+@pytest.mark.parametrize("concurrency", [0, 101])
+def test_vulners_rejects_invalid_concurrency(concurrency):
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            vulners_max_concurrent_requests=concurrency,
+        )
+
+
+def test_vulners_min_match_confidence_defaults_to_70():
+    settings = Settings(_env_file=None)
+
+    assert settings.vulners_min_match_confidence == 70
+
+
+@pytest.mark.parametrize("value", [0, 50, 70, 100])
+def test_vulners_min_match_confidence_accepts_valid_values(value):
+    settings = Settings(
+        _env_file=None,
+        vulners_min_match_confidence=value,
+    )
+
+    assert settings.vulners_min_match_confidence == value
+
+
+@pytest.mark.parametrize("value", [-1, 101])
+def test_vulners_min_match_confidence_rejects_invalid_values(value):
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            vulners_min_match_confidence=value,
+        )

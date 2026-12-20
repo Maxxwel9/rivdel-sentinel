@@ -15,9 +15,7 @@ from sentinel.models import (
 
 
 def make_event(offset: int = 0) -> NormalizedEvent:
-    observed_at = datetime(2026, 12, 17, 12, 0, tzinfo=UTC) + timedelta(
-        seconds=offset
-    )
+    observed_at = datetime(2026, 12, 17, 12, 0, tzinfo=UTC) + timedelta(seconds=offset)
 
     return NormalizedEvent(
         source=EventSource.ZEEK,
@@ -61,9 +59,7 @@ def make_behavioral_finding(
         description="Multiple destination ports were contacted.",
         confidence=0.8,
         evidence={
-            "event_ids": [
-                str(event.event_id) for event in represented_events
-            ],
+            "event_ids": [str(event.event_id) for event in represented_events],
             "unique_destination_ports": len(represented_events),
         },
         matched_conditions=["unique destination ports >= 3"],

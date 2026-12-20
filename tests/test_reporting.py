@@ -14,6 +14,7 @@ from sentinel.models.enums import (
     TransportProtocol,
 )
 from sentinel.models.event import NormalizedEvent
+from sentinel.models.software import SoftwareObservation
 from sentinel.pipeline.models import ActivityAnalysis, PipelineResult
 from sentinel.reporting import ReportingEngine
 from sentinel.response import ResponseEngine
@@ -22,6 +23,16 @@ from sentinel.risk import (
     RiskFactorInput,
     RiskFactorStatus,
     calculate_risk,
+)
+from sentinel.risk.models import RiskLevel
+from sentinel.vulnerability_intel.assessment import (
+    VulnerabilityAssessmentStatus,
+    VulnerabilityRiskAssessment,
+)
+from sentinel.vulnerability_intel.models import (
+    SoftwareVulnerability,
+    VulnerabilityAuditResult,
+    VulnerabilityAuditStatus,
 )
 
 
@@ -419,3 +430,161 @@ def test_reports_preserve_multiple_threat_intel_providers(tmp_path):
     assert csv_evidence["providers"]["abuseipdb"]["results"][0]["evidence"]["total_reports"] == 12
 
     assert csv_evidence["providers"]["virustotal"]["results"][0]["evidence"]["undetected"] == 0
+
+
+def test_report_preserves_vulnerability_intelligence(tmp_path):
+    now = datetime.now(UTC)
+
+    observation = SoftwareObservation(
+        observed_at=now,
+        host="192.168.1.10",
+        software_type="web_server",
+        name="nginx",
+        version="1.24.0",
+    )
+
+    vulnerability = SoftwareVulnerability(
+        vulnerability_id="CVE-2025-12345",
+        title="Example vulnerability",
+        description="Example vulnerability description.",
+        cvss_score=8.1,
+        severity="high",
+        href="https://nvd.nist.gov/vuln/detail/CVE-2025-12345",
+        evidence={"source": "vulners"},
+    )
+
+    audit = VulnerabilityAuditResult(
+        observation_id=observation.observation_id,
+        host=observation.host,
+        software_name=observation.name,
+        software_version=observation.version,
+        software_type=observation.software_type,
+        status=VulnerabilityAuditStatus.CHECKED,
+        vulnerabilities=[vulnerability],
+        cpe="cpe:2.3:a:nginx:nginx:1.24.0:*:*:*:*:*:*:*",
+        match_confidence=95,
+        checked_at=now,
+        evidence={"provider": "vulners"},
+    )
+
+    assessment = VulnerabilityRiskAssessment(
+        host=observation.host,
+        risk_score=81.0,
+        risk_level=RiskLevel.CRITICAL,
+        status=VulnerabilityAssessmentStatus.COMPLETE,
+        data_completeness=1.0,
+        software_observations_count=1,
+        checked_software_count=1,
+        skipped_software_count=0,
+        unknown_software_count=0,
+        no_match_software_count=0,
+        vulnerability_count=1,
+        unique_vulnerability_count=1,
+        max_cvss_score=8.1,
+        vulnerability_ids=["CVE-2025-12345"],
+    )
+
+    pipeline_result = PipelineResult(
+        input_event_count=0,
+        findings=[],
+        activities=[],
+        software_observations=[observation],
+        vulnerability_audits=[audit],
+        vulnerability_assessments=[assessment],
+    )
+
+    artifacts = ReportingEngine(tmp_path).generate(pipeline_result)
+
+    # JSON report
+    payload = json.loads(artifacts.json_path.read_text(encoding="utf-8"))
+
+    assert payload["summary"]["software_observation_count"] == 1
+    assert payload["summary"]["vulnerability_audit_count"] == 1
+    assert payload["summary"]["vulnerability_assessment_count"] == 1
+    assert payload["summary"]["vulnerability_count"] == 1
+
+    assert payload["software_inventory"][0]["name"] == "nginx"
+    assert (
+        payload["vulnerability_audits"][0]["vulnerabilities"][0]["vulnerability_id"]
+        == "CVE-2025-12345"
+    )
+    assert payload["vulnerability_assessments"][0]["risk_level"] == "critical"
+
+    # CSV report
+    with artifacts.csv_path.open(
+        encoding="utf-8-sig",
+        newline="",
+    ) as file:
+        rows = list(csv.DictReader(file))
+
+    assert len(rows) == 1
+
+    row = rows[0]
+
+    assert row["record_type"] == "software_audit"
+    assert row["host"] == "192.168.1.10"
+    assert row["software_name"] == "nginx"
+    assert row["software_version"] == "1.24.0"
+    assert row["audit_status"] == "checked"
+    assert row["match_confidence"] == "95"
+    assert row["vulnerability_count"] == "1"
+    assert row["vulnerability_risk_score"] == "81.0"
+    assert row["vulnerability_risk_level"] == "critical"
+
+    csv_vulnerabilities = json.loads(row["vulnerabilities"])
+    assert csv_vulnerabilities[0]["vulnerability_id"] == "CVE-2025-12345"
+
+
+@pytest.mark.parametrize(
+    ("report_format", "expect_json", "expect_csv"),
+    [
+        ("json", True, False),
+        ("csv", False, True),
+        ("both", True, True),
+    ],
+)
+def test_report_format_selects_structured_files_and_always_generates_png(
+    tmp_path,
+    report_format,
+    expect_json,
+    expect_csv,
+):
+    pipeline_result = PipelineResult(
+        input_event_count=0,
+        findings=[],
+        activities=[],
+    )
+
+    artifacts = ReportingEngine(tmp_path).generate(
+        pipeline_result,
+        filename_prefix=f"format-{report_format}",
+        report_format=report_format,
+    )
+
+    assert (artifacts.json_path is not None) is expect_json
+    assert (artifacts.csv_path is not None) is expect_csv
+    assert artifacts.chart_path.is_file()
+
+    if expect_json:
+        assert artifacts.json_path.is_file()
+    else:
+        assert not (tmp_path / f"format-{report_format}.json").exists()
+
+    if expect_csv:
+        assert artifacts.csv_path.is_file()
+    else:
+        assert not (tmp_path / f"format-{report_format}.csv").exists()
+
+
+def test_report_format_rejects_unknown_value(tmp_path):
+    pipeline_result = PipelineResult(
+        input_event_count=0,
+        findings=[],
+        activities=[],
+    )
+
+    with pytest.raises(ValueError, match="Report format"):
+        ReportingEngine(tmp_path).generate(
+            pipeline_result,
+            report_format="xml",
+        )

@@ -1,4 +1,3 @@
-
 from enum import StrEnum
 
 
@@ -45,6 +44,7 @@ class DetectionCategory(StrEnum):
     NETWORK_BEHAVIOR = "network_behavior"
     THREAT_INTELLIGENCE = "threat_intelligence"
     POLICY_VIOLATION = "policy_violation"
+
 
 class CorrelationMethod(StrEnum):
     COMMUNITY_ID = "community_id"

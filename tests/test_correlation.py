@@ -111,6 +111,8 @@ def test_correlated_activity_rejects_empty_match_reason():
             time_delta_seconds=1,
             correlation_window_seconds=300,
         )
+
+
 def make_suricata_alert(
     *,
     observed_at: datetime | None = None,
@@ -206,11 +208,10 @@ def test_correlation_engine_rejects_events_outside_time_window():
         observed_at=now + __import__("datetime").timedelta(seconds=301)
     )
 
-    activities = CorrelationEngine(
-        correlation_window_seconds=300
-    ).correlate([alert, connection])
+    activities = CorrelationEngine(correlation_window_seconds=300).correlate([alert, connection])
 
     assert activities == []
+
 
 def test_correlation_engine_rejects_incomplete_network_tuple():
     alert = make_suricata_alert()
@@ -246,9 +247,7 @@ def test_correlation_engine_ignores_duplicate_event_ids():
     alert = make_suricata_alert()
     connection = make_zeek_connection()
 
-    activities = CorrelationEngine().correlate(
-        [alert, connection, alert]
-    )
+    activities = CorrelationEngine().correlate([alert, connection, alert])
 
     assert len(activities) == 1
 
@@ -257,13 +256,9 @@ def test_correlation_engine_accepts_exact_time_window_boundary():
     now = datetime.now(UTC)
 
     alert = make_suricata_alert(observed_at=now)
-    connection = make_zeek_connection(
-        observed_at=now + timedelta(seconds=300)
-    )
+    connection = make_zeek_connection(observed_at=now + timedelta(seconds=300))
 
-    activities = CorrelationEngine(
-        correlation_window_seconds=300
-    ).correlate([alert, connection])
+    activities = CorrelationEngine(correlation_window_seconds=300).correlate([alert, connection])
 
     assert len(activities) == 1
     assert activities[0].time_delta_seconds == 300
@@ -315,17 +310,12 @@ def test_correlation_engine_finds_multiple_independent_pairs():
     assert len(activities) == 2
 
     correlated_ids = {
-        frozenset(event.event_id for event in activity.events)
-        for activity in activities
+        frozenset(event.event_id for event in activity.events) for activity in activities
     }
 
-    assert frozenset(
-        [alert_one.event_id, connection_one.event_id]
-    ) in correlated_ids
+    assert frozenset([alert_one.event_id, connection_one.event_id]) in correlated_ids
 
-    assert frozenset(
-        [alert_two.event_id, connection_two.event_id]
-    ) in correlated_ids
+    assert frozenset([alert_two.event_id, connection_two.event_id]) in correlated_ids
 
 
 def test_correlation_engine_rejects_different_source_ip():
@@ -366,15 +356,12 @@ def test_correlation_engine_returns_all_matching_pairs_for_same_tuple():
         observed_at=first_connection.observed_at + timedelta(seconds=2)
     )
 
-    activities = CorrelationEngine().correlate(
-        [alert, first_connection, second_connection]
-    )
+    activities = CorrelationEngine().correlate([alert, first_connection, second_connection])
 
     assert len(activities) == 2
 
     correlated_pairs = {
-        frozenset(event.event_id for event in activity.events)
-        for activity in activities
+        frozenset(event.event_id for event in activity.events) for activity in activities
     }
 
     assert frozenset([alert.event_id, first_connection.event_id]) in correlated_pairs
@@ -383,20 +370,15 @@ def test_correlation_engine_returns_all_matching_pairs_for_same_tuple():
 
 def test_correlation_engine_keeps_distinct_alerts_with_same_tuple():
     first_alert = make_suricata_alert()
-    second_alert = make_suricata_alert(
-        observed_at=first_alert.observed_at + timedelta(seconds=1)
-    )
+    second_alert = make_suricata_alert(observed_at=first_alert.observed_at + timedelta(seconds=1))
     connection = make_zeek_connection()
 
-    activities = CorrelationEngine().correlate(
-        [first_alert, second_alert, connection]
-    )
+    activities = CorrelationEngine().correlate([first_alert, second_alert, connection])
 
     assert len(activities) == 2
 
     correlated_pairs = {
-        frozenset(event.event_id for event in activity.events)
-        for activity in activities
+        frozenset(event.event_id for event in activity.events) for activity in activities
     }
 
     assert frozenset([first_alert.event_id, connection.event_id]) in correlated_pairs

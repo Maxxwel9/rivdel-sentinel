@@ -1,4 +1,3 @@
-
 import json
 
 import pytest
@@ -85,9 +84,7 @@ def test_parse_suricata_dns_event():
 
 
 def test_unsupported_event_type_returns_none():
-    event = parse_suricata_line(
-        make_event(event_type="stats", alert=None)
-    )
+    event = parse_suricata_line(make_event(event_type="stats", alert=None))
 
     assert event is None
 
@@ -107,9 +104,7 @@ def test_missing_timestamp_raises_parse_error():
 
 def test_invalid_ip_raises_parse_error():
     with pytest.raises(EventParseError, match="Invalid Suricata event"):
-        parse_suricata_line(
-            make_event(src_ip="not-an-ip")
-        )
+        parse_suricata_line(make_event(src_ip="not-an-ip"))
 
 
 def test_invalid_severity_raises_parse_error():
@@ -118,8 +113,6 @@ def test_invalid_severity_raises_parse_error():
 
     with pytest.raises(EventParseError, match="Invalid Suricata event"):
         parse_suricata_line(json.dumps(event))
-
-
 
 
 def test_parse_suricata_file(tmp_path):
@@ -185,5 +178,3 @@ def test_parse_suricata_file_missing_file(tmp_path):
 
     with pytest.raises(EventParseError, match="Cannot open EVE file"):
         list(parse_suricata_file(file_path))
-
-

@@ -39,8 +39,12 @@ class ReportingEngine:
         incidents: tuple[Incident, ...] | list[Incident] = (),
         responses: tuple[ResponseResult, ...] | list[ResponseResult] = (),
         filename_prefix: str = "sentinel-report",
+        report_format: str = "both",
     ) -> ReportArtifacts:
-        """Generate all report formats and return their paths."""
+        """Generate selected tabular reports and an always-on PNG chart."""
+
+        if report_format not in {"json", "csv", "both"}:
+            raise ValueError("Report format must be one of: json, csv, both")
 
         if not filename_prefix.strip():
             raise ValueError("Filename prefix cannot be empty")
@@ -59,17 +63,29 @@ class ReportingEngine:
             response_list,
         )
 
-        json_path = self.reports_dir / f"{filename_prefix}.json"
-        csv_path = self.reports_dir / f"{filename_prefix}.csv"
+        json_path = (
+            self.reports_dir / f"{filename_prefix}.json"
+            if report_format in {"json", "both"}
+            else None
+        )
+        csv_path = (
+            self.reports_dir / f"{filename_prefix}.csv"
+            if report_format in {"csv", "both"}
+            else None
+        )
         chart_path = self.reports_dir / f"{filename_prefix}-risk.png"
 
-        self._write_json(json_path, payload)
-        self._write_csv(
-            csv_path,
-            pipeline_result,
-            incident_list,
-            response_list,
-        )
+        if json_path is not None:
+            self._write_json(json_path, payload)
+
+        if csv_path is not None:
+            self._write_csv(
+                csv_path,
+                pipeline_result,
+                incident_list,
+                response_list,
+            )
+
         self._write_risk_chart(chart_path, pipeline_result)
 
         return ReportArtifacts(
@@ -139,7 +155,9 @@ class ReportingEngine:
                     "responses": self._to_jsonable(activity_responses),
                 }
             )
-
+        vulnerability_count = sum(
+            len(audit.vulnerabilities) for audit in pipeline_result.vulnerability_audits
+        )
         return {
             "schema_version": "1.0",
             "generated_at": datetime.now(UTC).isoformat(),
@@ -154,12 +172,21 @@ class ReportingEngine:
                 "unassessed_activity_count": (pipeline_result.unassessed_activity_count),
                 "incident_count": len(incidents),
                 "response_count": len(responses),
+                "software_observation_count": len(pipeline_result.software_observations),
+                "vulnerability_audit_count": len(pipeline_result.vulnerability_audits),
+                "vulnerability_assessment_count": len(pipeline_result.vulnerability_assessments),
+                "vulnerability_count": vulnerability_count,
             },
             "events": self._to_jsonable(pipeline_result.events),
             "findings": self._to_jsonable(pipeline_result.findings),
             "activities": activities,
             "incidents": self._to_jsonable(incidents),
             "responses": self._to_jsonable(responses),
+            "software_inventory": self._to_jsonable(pipeline_result.software_observations),
+            "vulnerability_audits": self._to_jsonable(pipeline_result.vulnerability_audits),
+            "vulnerability_assessments": self._to_jsonable(
+                pipeline_result.vulnerability_assessments
+            ),
         }
 
     def _write_json(
@@ -224,6 +251,22 @@ class ReportingEngine:
             "response_outcomes",
             "response_audit_entries",
             "errors",
+            "record_type",
+            "host",
+            "software_type",
+            "software_name",
+            "software_version",
+            "audit_status",
+            "provider",
+            "cpe",
+            "match_confidence",
+            "vulnerability_count",
+            "vulnerabilities",
+            "assessment_status",
+            "vulnerability_risk_score",
+            "vulnerability_risk_level",
+            "vulnerability_data_completeness",
+            "vulnerability_formula_version",
         ]
 
         try:
@@ -326,6 +369,61 @@ class ReportingEngine:
                             ),
                             "response_audit_entries": self._json_cell(response_entries),
                             "errors": self._json_cell(analysis.errors),
+                            "record_type": "network_activity",
+                        }
+                    )
+                audits_by_observation = {
+                    audit.observation_id: audit for audit in pipeline_result.vulnerability_audits
+                }
+                assessments_by_host = {
+                    str(assessment.host): assessment
+                    for assessment in pipeline_result.vulnerability_assessments
+                }
+
+                for observation in pipeline_result.software_observations:
+                    audit = audits_by_observation.get(observation.observation_id)
+                    assessment = assessments_by_host.get(str(observation.host))
+
+                    vulnerabilities = audit.vulnerabilities if audit else []
+
+                    writer.writerow(
+                        {
+                            "record_type": "software_audit",
+                            "host": str(observation.host),
+                            "software_type": observation.software_type,
+                            "software_name": observation.name,
+                            "software_version": observation.version or "",
+                            "audit_status": (
+                                audit.status.value if audit is not None else "unknown"
+                            ),
+                            "provider": audit.provider if audit is not None else "",
+                            "cpe": audit.cpe if audit is not None and audit.cpe else "",
+                            "match_confidence": (
+                                audit.match_confidence
+                                if audit is not None and audit.match_confidence is not None
+                                else ""
+                            ),
+                            "vulnerability_count": len(vulnerabilities),
+                            "vulnerabilities": self._json_cell(vulnerabilities),
+                            "assessment_status": (
+                                assessment.status.value if assessment is not None else "unknown"
+                            ),
+                            "vulnerability_risk_score": (
+                                assessment.risk_score
+                                if assessment is not None and assessment.risk_score is not None
+                                else ""
+                            ),
+                            "vulnerability_risk_level": (
+                                assessment.risk_level.value
+                                if assessment is not None and assessment.risk_level is not None
+                                else ""
+                            ),
+                            "vulnerability_data_completeness": (
+                                assessment.data_completeness if assessment is not None else ""
+                            ),
+                            "vulnerability_formula_version": (
+                                assessment.formula_version if assessment is not None else ""
+                            ),
                         }
                     )
 

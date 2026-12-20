@@ -43,9 +43,7 @@ class BehavioralDetectionConfig:
 class BehavioralDetector:
     """Detects suspicious patterns across multiple Zeek connections."""
 
-    FAILED_CONNECTION_STATES = frozenset(
-        {"S0", "REJ", "RSTO", "RSTR"}
-    )
+    FAILED_CONNECTION_STATES = frozenset({"S0", "REJ", "RSTO", "RSTR"})
 
     def __init__(
         self,
@@ -95,19 +93,11 @@ class BehavioralDetector:
             for window in self._qualifying_windows(
                 group,
                 threshold=self.config.port_scan_threshold,
-                measure=lambda candidate: len({
-                    event.dst_port
-                    for event in candidate
-                    if event.dst_port is not None
-                }),
+                measure=lambda candidate: len(
+                    {event.dst_port for event in candidate if event.dst_port is not None}
+                ),
             ):
-                ports = sorted(
-                    {
-                        event.dst_port
-                        for event in window
-                        if event.dst_port is not None
-                    }
-                )
+                ports = sorted({event.dst_port for event in window if event.dst_port is not None})
 
                 if len(ports) < self.config.port_scan_threshold:
                     continue
@@ -133,14 +123,8 @@ class BehavioralDetector:
                         matched_conditions=[
                             "source IP is consistent",
                             "destination IP is consistent",
-                            (
-                                "unique destination ports >= "
-                                f"{self.config.port_scan_threshold}"
-                            ),
-                            (
-                                f"time window <= "
-                                f"{self.config.window_seconds} seconds"
-                            ),
+                            (f"unique destination ports >= {self.config.port_scan_threshold}"),
+                            (f"time window <= {self.config.window_seconds} seconds"),
                         ],
                         evidence={
                             "source_ip": source_ip,
@@ -172,19 +156,11 @@ class BehavioralDetector:
             for window in self._qualifying_windows(
                 group,
                 threshold=self.config.host_scan_threshold,
-                measure=lambda candidate: len({
-                    str(event.dst_ip)
-                    for event in candidate
-                    if event.dst_ip is not None
-                }),
+                measure=lambda candidate: len(
+                    {str(event.dst_ip) for event in candidate if event.dst_ip is not None}
+                ),
             ):
-                hosts = sorted(
-                    {
-                        str(event.dst_ip)
-                        for event in window
-                        if event.dst_ip is not None
-                    }
-                )
+                hosts = sorted({str(event.dst_ip) for event in window if event.dst_ip is not None})
 
                 if len(hosts) < self.config.host_scan_threshold:
                     continue
@@ -210,14 +186,8 @@ class BehavioralDetector:
                         matched_conditions=[
                             "source IP is consistent",
                             "destination port is consistent",
-                            (
-                                "unique destination hosts >= "
-                                f"{self.config.host_scan_threshold}"
-                            ),
-                            (
-                                f"time window <= "
-                                f"{self.config.window_seconds} seconds"
-                            ),
+                            (f"unique destination hosts >= {self.config.host_scan_threshold}"),
+                            (f"time window <= {self.config.window_seconds} seconds"),
                         ],
                         evidence={
                             "source_ip": source_ip,
@@ -253,10 +223,7 @@ class BehavioralDetector:
                 threshold=self.config.connection_failure_threshold,
                 measure=len,
             ):
-                states = [
-                    self._connection_state(event)
-                    for event in window
-                ]
+                states = [self._connection_state(event) for event in window]
 
                 findings.append(
                     self._build_finding(
@@ -279,14 +246,8 @@ class BehavioralDetector:
                         matched_conditions=[
                             "source IP is consistent",
                             "destination IP is consistent",
-                            (
-                                "failed connections >= "
-                                f"{self.config.connection_failure_threshold}"
-                            ),
-                            (
-                                f"time window <= "
-                                f"{self.config.window_seconds} seconds"
-                            ),
+                            (f"failed connections >= {self.config.connection_failure_threshold}"),
+                            (f"time window <= {self.config.window_seconds} seconds"),
                         ],
                         evidence={
                             "source_ip": source_ip,
@@ -316,10 +277,7 @@ class BehavioralDetector:
             start_time = ordered[start_index].observed_at
             end_index = start_index + 1
 
-            while (
-                end_index < len(ordered)
-                and ordered[end_index].observed_at - start_time <= delta
-            ):
+            while end_index < len(ordered) and ordered[end_index].observed_at - start_time <= delta:
                 end_index += 1
 
             candidate = ordered[start_index:end_index]
@@ -392,9 +350,7 @@ class BehavioralDetector:
                 (last_event.observed_at - first_event.observed_at).total_seconds(),
                 3,
             ),
-            "window_seconds": (
-                last_event.observed_at - first_event.observed_at
-            ).total_seconds(),
+            "window_seconds": (last_event.observed_at - first_event.observed_at).total_seconds(),
         }
 
         return DetectionFinding(

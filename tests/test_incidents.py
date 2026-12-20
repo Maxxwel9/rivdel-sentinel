@@ -88,9 +88,7 @@ def test_incident_creation_copies_risk_assessment():
     incident = IncidentManager().create(analysis)
 
     assert incident.risk_assessment is not analysis.risk_assessment
-    assert incident.risk_assessment.factors is not (
-        analysis.risk_assessment.factors
-    )
+    assert incident.risk_assessment.factors is not (analysis.risk_assessment.factors)
 
 
 def test_incident_status_transitions_follow_lifecycle():

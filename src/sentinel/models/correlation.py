@@ -28,9 +28,7 @@ class CorrelatedActivity(BaseModel):
     time_delta_seconds: float = Field(ge=0)
     correlation_window_seconds: int = Field(ge=1)
 
-    created_at: datetime = Field(
-        default_factory=lambda: datetime.now(UTC)
-    )
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @field_validator("events")
     @classmethod
@@ -64,9 +62,7 @@ class CorrelatedActivity(BaseModel):
 
         for finding in self.findings:
             if finding.event_id not in event_ids:
-                raise ValueError(
-                    "Finding references an event outside this activity"
-                )
+                raise ValueError("Finding references an event outside this activity")
 
         return self
 

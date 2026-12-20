@@ -1,4 +1,3 @@
-
 from datetime import UTC, datetime
 
 import pytest
@@ -64,4 +63,3 @@ def test_event_generates_unique_ids():
     )
 
     assert first.event_id != second.event_id
-

@@ -129,12 +129,26 @@
                 {% set activity = item.get('activity', {}) %}
                 {% set assessment = item.get('risk_assessment') or {} %}
                 {% set level = assessment.get('risk_level', 'unknown')|lower %}
+                {% set events = activity.get('events', []) %}
+                {% set primary_event = events[0] if events else {} %}
                 <details class="activity-item">
                     <summary>
                         <span class="risk-dot risk-{{ level }}"></span>
-                        <span class="activity-id">{{ activity.get('activity_id', 'Unknown activity') }}</span>
+
+                        <span class="activity-route">
+                            <span class="activity-endpoint">
+                                {{ primary_event.get('src_ip', 'Unknown') }}{% if primary_event.get('src_port') is not none %}:{{ primary_event.get('src_port') }}{% endif %}
+                            </span>
+                            <span class="activity-arrow">→</span>
+                            <span class="activity-endpoint">
+                                {{ primary_event.get('dst_ip', 'Unknown') }}{% if primary_event.get('dst_port') is not none %}:{{ primary_event.get('dst_port') }}{% endif %}
+                            </span>
+                            <span class="activity-protocol">{{ primary_event.get('transport_protocol', '—')|upper }}</span>
+                            <span class="activity-id">{{ activity.get('activity_id', '') }}</span>
+                        </span>
+
                         <span class="risk-pill risk-pill-{{ level }}">{{ level|upper }}</span>
-                        <span class="activity-events">{{ activity.get('events', [])|length }} EVENT(S)</span>
+                        <span class="activity-events">{{ events|length }} EVENT(S)</span>
                     </summary>
                     
                     <div class="activity-details">

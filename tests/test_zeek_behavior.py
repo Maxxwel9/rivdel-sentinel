@@ -60,9 +60,7 @@ def test_supported_connection_states_receive_expected_scores(
     conn_state: str,
     expected_score: int,
 ):
-    result = ZeekBehaviorAnalyzer().analyze(
-        make_activity(conn_state)
-    )
+    result = ZeekBehaviorAnalyzer().analyze(make_activity(conn_state))
 
     assert result.factor == RiskFactor.ZEEK_BEHAVIOR
     assert result.status == RiskFactorStatus.AVAILABLE
@@ -76,9 +74,7 @@ def test_supported_connection_states_receive_expected_scores(
 def test_missing_or_unsupported_connection_state_is_unknown(
     conn_state: str | None,
 ):
-    result = ZeekBehaviorAnalyzer().analyze(
-        make_activity(conn_state)
-    )
+    result = ZeekBehaviorAnalyzer().analyze(make_activity(conn_state))
 
     assert result.factor == RiskFactor.ZEEK_BEHAVIOR
     assert result.status == RiskFactorStatus.UNKNOWN
@@ -87,12 +83,8 @@ def test_missing_or_unsupported_connection_state_is_unknown(
 
 def test_analyzer_reads_flattened_metadata():
     activity = make_activity(None)
-    zeek_event = activity.events[1].model_copy(
-        update={"metadata": {"conn_state": "S0"}}
-    )
-    activity = activity.model_copy(
-        update={"events": [activity.events[0], zeek_event]}
-    )
+    zeek_event = activity.events[1].model_copy(update={"metadata": {"conn_state": "S0"}})
+    activity = activity.model_copy(update={"events": [activity.events[0], zeek_event]})
 
     result = ZeekBehaviorAnalyzer().analyze(activity)
 
@@ -103,9 +95,7 @@ def test_analyzer_reads_flattened_metadata():
 def test_highest_connection_score_is_selected():
     activity = make_activity("SF")
     second_zeek_event = activity.events[1].model_copy(
-        update={
-            "metadata": {"zeek": {"conn_state": "S0"}}
-        }
+        update={"metadata": {"zeek": {"conn_state": "S0"}}}
     )
     activity = activity.model_copy(
         update={
@@ -128,9 +118,7 @@ def test_highest_connection_score_is_selected():
 def test_unsupported_state_does_not_hide_supported_connection():
     activity = make_activity("INVALID")
     supported_event = activity.events[1].model_copy(
-        update={
-            "metadata": {"zeek": {"conn_state": "REJ"}}
-        }
+        update={"metadata": {"zeek": {"conn_state": "REJ"}}}
     )
     activity = activity.model_copy(
         update={
@@ -152,9 +140,7 @@ def test_unsupported_state_does_not_hide_supported_connection():
 
 def test_activity_without_zeek_connection_is_unknown():
     activity = make_activity("SF")
-    activity = activity.model_copy(
-        update={"events": [activity.events[0]]}
-    )
+    activity = activity.model_copy(update={"events": [activity.events[0]]})
 
     result = ZeekBehaviorAnalyzer().analyze(activity)
 
@@ -163,9 +149,7 @@ def test_activity_without_zeek_connection_is_unknown():
 
 
 def test_connection_state_is_normalized():
-    result = ZeekBehaviorAnalyzer().analyze(
-        make_activity("  s0  ")
-    )
+    result = ZeekBehaviorAnalyzer().analyze(make_activity("  s0  "))
 
     assert result.status == RiskFactorStatus.AVAILABLE
     assert result.score == 30

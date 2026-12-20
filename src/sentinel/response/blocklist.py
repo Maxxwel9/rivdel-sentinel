@@ -20,8 +20,7 @@ class SimulatedBlocklist:
         allowlist: Iterable[str] = (),
     ) -> None:
         self._allowlist: tuple[IPv4Network | IPv6Network, ...] = tuple(
-            ipaddress.ip_network(item, strict=False)
-            for item in allowlist
+            ipaddress.ip_network(item, strict=False) for item in allowlist
         )
         self._blocked: set[str] = set()
 
@@ -34,8 +33,7 @@ class SimulatedBlocklist:
         address: ipaddress.IPv4Address | ipaddress.IPv6Address,
     ) -> bool:
         return any(
-            address.version == network.version and address in network
-            for network in self._allowlist
+            address.version == network.version and address in network for network in self._allowlist
         )
 
     def block(self, value: str) -> tuple[BlockDecision, str]:

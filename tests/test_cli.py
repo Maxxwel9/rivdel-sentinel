@@ -347,3 +347,39 @@ def test_analyze_and_close_ignores_provider_without_aclose():
     result = asyncio.run(cli._analyze_and_close(FakePipeline(), []))
 
     assert result == "analysis-result"
+
+
+def test_parser_accepts_cvss_threshold_and_report_format():
+    parser = cli.create_parser()
+
+    args = parser.parse_args(
+        [
+            "analyze",
+            "--suricata",
+            "eve.json",
+            "--min-cvss",
+            "7.5",
+            "--report-format",
+            "csv",
+        ]
+    )
+
+    assert args.min_cvss == 7.5
+    assert args.report_format == "csv"
+
+
+def test_parser_rejects_unsupported_report_format():
+    parser = cli.create_parser()
+
+    with pytest.raises(SystemExit) as exc_info:
+        parser.parse_args(
+            [
+                "analyze",
+                "--suricata",
+                "eve.json",
+                "--report-format",
+                "xml",
+            ]
+        )
+
+    assert exc_info.value.code == 2

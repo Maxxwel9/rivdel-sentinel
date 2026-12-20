@@ -62,20 +62,14 @@ def test_all_factors_available_use_configured_weights():
 def test_unknown_factors_are_excluded_and_weights_renormalized():
     result = calculate_risk(
         activity_id=uuid4(),
-        factors=make_factors(
-            {RiskFactor.SURICATA_SEVERITY: 80}
-        ),
+        factors=make_factors({RiskFactor.SURICATA_SEVERITY: 80}),
     )
 
     assert result.risk_score == 80
     assert result.risk_level == RiskLevel.CRITICAL
     assert result.data_completeness == 0.35
 
-    unknown = [
-        factor
-        for factor in result.factors
-        if factor.status == RiskFactorStatus.UNKNOWN
-    ]
+    unknown = [factor for factor in result.factors if factor.status == RiskFactorStatus.UNKNOWN]
 
     assert len(unknown) == 3
     assert all(factor.normalized_weight == 0 for factor in unknown)
@@ -107,9 +101,7 @@ def test_all_unknown_factors_cannot_produce_assessment():
 
 
 def test_duplicate_factors_are_rejected():
-    factors = make_factors(
-        {RiskFactor.SURICATA_SEVERITY: 50}
-    )
+    factors = make_factors({RiskFactor.SURICATA_SEVERITY: 50})
     factors.append(factors[0])
 
     with pytest.raises(ValueError, match="Duplicate risk factors"):

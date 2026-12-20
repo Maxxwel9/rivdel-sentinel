@@ -41,7 +41,7 @@ def make_engine(tmp_path, rule_body: str) -> DetectionEngine:
 
 
 def rule_with_conditions(conditions: str) -> str:
-    return f'''
+    return f"""
 [[rules]]
 rule_id = "TEST-001"
 name = "Test conditional rule"
@@ -53,24 +53,22 @@ enabled = true
 finding_severity = "high"
 
 {conditions}
-'''
+"""
 
 
 def test_rule_matches_nested_metadata_condition(tmp_path):
     engine = make_engine(
         tmp_path,
         rule_with_conditions(
-            '''
+            """
 [[rules.conditions]]
 field = "metadata.dns.rrname"
 operator = "endswith"
 value = ".example.test"
-'''
+"""
         ),
     )
-    event = make_event(
-        metadata={"dns": {"rrname": "malware.example.test"}}
-    )
+    event = make_event(metadata={"dns": {"rrname": "malware.example.test"}})
 
     findings = engine.detect([event])
 
@@ -90,17 +88,15 @@ def test_rule_rejects_event_when_condition_does_not_match(tmp_path):
     engine = make_engine(
         tmp_path,
         rule_with_conditions(
-            '''
+            """
 [[rules.conditions]]
 field = "metadata.dns.rrname"
 operator = "contains"
 value = "malware"
-'''
+"""
         ),
     )
-    event = make_event(
-        metadata={"dns": {"rrname": "www.example.test"}}
-    )
+    event = make_event(metadata={"dns": {"rrname": "www.example.test"}})
 
     assert engine.detect([event]) == []
 
@@ -109,7 +105,7 @@ def test_all_conditions_must_match(tmp_path):
     engine = make_engine(
         tmp_path,
         rule_with_conditions(
-            '''
+            """
 [[rules.conditions]]
 field = "metadata.dns.rrname"
 operator = "contains"
@@ -119,12 +115,10 @@ value = "example"
 field = "dst_port"
 operator = "equals"
 value = 443
-'''
+"""
         ),
     )
-    event = make_event(
-        metadata={"dns": {"rrname": "www.example.test"}}
-    )
+    event = make_event(metadata={"dns": {"rrname": "www.example.test"}})
 
     assert engine.detect([event]) == []
 
@@ -162,18 +156,18 @@ def test_supported_condition_operators(
             value_line = f'value = "{value}"\n'
 
     condition = (
-        '[[rules.conditions]]\n'
+        "[[rules.conditions]]\n"
         'field = "metadata.dns.rrname"\n'
         f'operator = "{operator}"\n'
-        f'{value_line}'
+        f"{value_line}"
     )
 
     if operator in {"gt", "gte", "lt", "lte"}:
         condition = (
-            '[[rules.conditions]]\n'
+            "[[rules.conditions]]\n"
             'field = "metadata.dns.answers_count"\n'
             f'operator = "{operator}"\n'
-            f'value = {value}\n'
+            f"value = {value}\n"
         )
 
     engine = make_engine(
@@ -189,11 +183,11 @@ def test_fixed_finding_severity_does_not_require_event_severity(tmp_path):
     engine = make_engine(
         tmp_path,
         rule_with_conditions(
-            '''
+            """
 [[rules.conditions]]
 field = "metadata.dns.rrname"
 operator = "exists"
-'''
+"""
         ),
     )
     event = make_event(metadata={"dns": {"rrname": "example.test"}})
@@ -208,12 +202,12 @@ def test_condition_can_match_normalized_ip_field(tmp_path):
     engine = make_engine(
         tmp_path,
         rule_with_conditions(
-            '''
+            """
 [[rules.conditions]]
 field = "dst_ip"
 operator = "equals"
 value = "8.8.8.8"
-'''
+"""
         ),
     )
 
@@ -223,7 +217,7 @@ value = "8.8.8.8"
 def test_rule_without_severity_configuration_is_rejected(tmp_path):
     rules_file = tmp_path / "invalid.toml"
     rules_file.write_text(
-        '''
+        """
 [[rules]]
 rule_id = "INVALID-001"
 name = "Invalid rule"
@@ -231,7 +225,7 @@ description = "Missing severity configuration."
 source = "suricata"
 event_type = "dns"
 category = "policy_violation"
-''',
+""",
         encoding="utf-8",
     )
 
@@ -243,12 +237,12 @@ def test_condition_with_invalid_operator_is_rejected(tmp_path):
     rules_file = tmp_path / "invalid-condition.toml"
     rules_file.write_text(
         rule_with_conditions(
-            '''
+            """
 [[rules.conditions]]
 field = "metadata.dns.rrname"
 operator = "regex"
 value = ".*"
-'''
+"""
         ),
         encoding="utf-8",
     )

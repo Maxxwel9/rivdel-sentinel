@@ -73,13 +73,8 @@ class ResponseResult(BaseModel):
 
     @model_validator(mode="after")
     def validate_audit_entries(self) -> "ResponseResult":
-        if any(
-            entry.incident_id != self.incident_id
-            for entry in self.audit_entries
-        ):
-            raise ValueError(
-                "Every audit entry must belong to the response incident"
-            )
+        if any(entry.incident_id != self.incident_id for entry in self.audit_entries):
+            raise ValueError("Every audit entry must belong to the response incident")
 
         audit_ids = [entry.audit_id for entry in self.audit_entries]
 

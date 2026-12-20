@@ -53,3 +53,6 @@ temp/
 ROADMAP.md
 SPECIFICATION.md
 ARCHITECTURE.md
+
+# Local backups
+backups/

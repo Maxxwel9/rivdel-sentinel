@@ -76,7 +76,7 @@ class CorrelationEngine:
         activities: list[CorrelatedActivity] = []
 
         for index, first in enumerate(event_list):
-            for second in event_list[index + 1:]:
+            for second in event_list[index + 1 :]:
                 pair = self._is_supported_pair(first, second)
 
                 if pair is None:
@@ -100,9 +100,7 @@ class CorrelationEngine:
                 ):
                     continue
 
-                time_delta = abs(
-                    (alert.observed_at - connection.observed_at).total_seconds()
-                )
+                time_delta = abs((alert.observed_at - connection.observed_at).total_seconds())
 
                 if time_delta > self.correlation_window_seconds:
                     continue
@@ -112,18 +110,13 @@ class CorrelationEngine:
                     "(source/destination IP, ports and protocol)"
                 ]
 
-                if (
-                    alert.community_id is not None
-                    and connection.community_id is not None
-                ):
+                if alert.community_id is not None and connection.community_id is not None:
                     method = CorrelationMethod.COMMUNITY_ID
                     reasons.append("Community ID matched across both sensors")
                 else:
                     method = CorrelationMethod.NETWORK_TUPLE
 
-                reasons.append(
-                    f"Event timestamps differ by {time_delta:.3f} seconds"
-                )
+                reasons.append(f"Event timestamps differ by {time_delta:.3f} seconds")
 
                 activities.append(
                     CorrelatedActivity(

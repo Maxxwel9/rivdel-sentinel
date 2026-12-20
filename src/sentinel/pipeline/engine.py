@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Iterable
 from uuid import UUID
 
@@ -11,6 +12,7 @@ from sentinel.models import (
     EventSource,
     NormalizedEvent,
 )
+from sentinel.models.software import SoftwareObservation
 from sentinel.pipeline.models import (
     ActivityAnalysis,
     AnalyzableActivity,
@@ -25,6 +27,8 @@ from sentinel.risk import (
     RiskFactorStatus,
     ThreatIntelAnalyzer,
 )
+from sentinel.vulnerability_intel.analyzer import VulnerabilityAnalyzer
+from sentinel.vulnerability_intel.vulners import VulnersClient
 
 
 def _finding_event_ids(finding: DetectionFinding) -> set[UUID]:
@@ -195,17 +199,34 @@ class AnalysisPipeline:
         correlation_engine: CorrelationEngine,
         risk_engine: RiskEngine,
         threat_intel_analyzer: ThreatIntelAnalyzer | None = None,
+        vulners_client: VulnersClient | None = None,
+        vulnerability_analyzer: VulnerabilityAnalyzer | None = None,
     ) -> None:
         self.detection_engine = detection_engine
         self.correlation_engine = correlation_engine
         self.risk_engine = risk_engine
         self.threat_intel_analyzer = threat_intel_analyzer
+        self.vulners_client = vulners_client
+        self.vulnerability_analyzer = vulnerability_analyzer or VulnerabilityAnalyzer()
 
     async def analyze(
         self,
         events: Iterable[NormalizedEvent],
+        software_observations: Iterable[SoftwareObservation] = (),
     ) -> PipelineResult:
         event_list = list(events)
+        software_list = list(software_observations)
+        vulnerability_audits = []
+
+        if self.vulners_client is not None and software_list:
+            vulnerability_audits = await asyncio.gather(
+                *(self.vulners_client.audit_software(observation) for observation in software_list)
+            )
+
+        vulnerability_assessments = self.vulnerability_analyzer.analyze(
+            software_list,
+            vulnerability_audits,
+        )
 
         findings = self.detection_engine.detect(event_list)
 
@@ -286,4 +307,7 @@ class AnalysisPipeline:
             findings=findings,
             activities=analyses,
             events=event_list,
+            software_observations=software_list,
+            vulnerability_audits=list(vulnerability_audits),
+            vulnerability_assessments=vulnerability_assessments,
         )

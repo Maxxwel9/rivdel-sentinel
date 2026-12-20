@@ -66,6 +66,7 @@ def make_activity() -> BehavioralActivity:
         ],
     )
 
+
 def test_creates_behavioral_activity():
     activity = make_activity()
 

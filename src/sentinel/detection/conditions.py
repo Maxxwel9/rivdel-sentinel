@@ -98,10 +98,7 @@ def _serialize(value: Any) -> Any:
         return value.isoformat()
 
     if isinstance(value, Mapping):
-        return {
-            str(key): _serialize(item)
-            for key, item in value.items()
-        }
+        return {str(key): _serialize(item) for key, item in value.items()}
 
     if isinstance(value, (list, tuple, set)):
         return [_serialize(item) for item in value]
@@ -164,9 +161,7 @@ def evaluate_condition(
             )
         elif operator == ConditionOperator.ENDSWITH:
             matched = (
-                isinstance(actual, str)
-                and isinstance(expected, str)
-                and actual.endswith(expected)
+                isinstance(actual, str) and isinstance(expected, str) and actual.endswith(expected)
             )
         else:
             matched = False

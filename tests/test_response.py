@@ -65,9 +65,7 @@ def make_incident(risk_level: RiskLevel):
 
     assert analysis.risk_assessment is not None
 
-    assessment = analysis.risk_assessment.model_copy(
-        update={"risk_level": risk_level}
-    )
+    assessment = analysis.risk_assessment.model_copy(update={"risk_level": risk_level})
     analysis.risk_assessment = assessment
 
     return IncidentManager().create(analysis)
@@ -91,10 +89,7 @@ def test_response_policy_for_each_risk_level(level, expected):
     result = ResponseEngine().execute(incident)
 
     assert [entry.action for entry in result.audit_entries] == expected
-    assert all(
-        entry.incident_id == incident.incident_id
-        for entry in result.audit_entries
-    )
+    assert all(entry.incident_id == incident.incident_id for entry in result.audit_entries)
 
 
 def test_critical_incident_requires_explicit_block_candidates():
@@ -103,9 +98,7 @@ def test_critical_incident_requires_explicit_block_candidates():
     result = ResponseEngine().execute(incident)
 
     block_entry = next(
-        entry
-        for entry in result.audit_entries
-        if entry.action == ResponseAction.SIMULATED_BLOCK
+        entry for entry in result.audit_entries if entry.action == ResponseAction.SIMULATED_BLOCK
     )
 
     assert block_entry.outcome == ResponseOutcome.NO_CANDIDATES
@@ -121,9 +114,7 @@ def test_critical_incident_blocks_explicit_public_ip():
     )
 
     block_entry = next(
-        entry
-        for entry in result.audit_entries
-        if entry.action == ResponseAction.SIMULATED_BLOCK
+        entry for entry in result.audit_entries if entry.action == ResponseAction.SIMULATED_BLOCK
     )
 
     assert block_entry.outcome == ResponseOutcome.BLOCKED
@@ -195,9 +186,7 @@ def test_duplicate_candidates_are_processed_once():
     )
 
     block_entries = [
-        entry
-        for entry in result.audit_entries
-        if entry.action == ResponseAction.SIMULATED_BLOCK
+        entry for entry in result.audit_entries if entry.action == ResponseAction.SIMULATED_BLOCK
     ]
 
     assert len(block_entries) == 1
