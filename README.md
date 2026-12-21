@@ -485,6 +485,65 @@ sentinel api-check \
 
 ---
 
+### Просмотр API-обогащённого отчёта в Web Dashboard
+
+Команда `sentinel api-check` предназначена только для диагностики доступности внешних API. Она выводит результаты в терминал, но **не создаёт отчёт и не обновляет Web Dashboard**.
+
+Чтобы получить отчёт с результатами внешнего обогащения, необходимо запустить `sentinel analyze` с включёнными API-провайдерами.
+
+**1. Настройте `.env`.**
+
+Для демонстрационного набора включите Vulners:
+
+```dotenv
+VULNERS_ENABLED=true
+VULNERS_API_KEY=your_vulners_key
+
+ABUSEIPDB_ENABLED=false
+VIRUSTOTAL_ENABLED=false
+```
+
+**2. Сгенерируйте демонстрационные данные (если ещё не сделали этого).**
+
+```bash
+python examples/demo/generate_demo.py
+```
+
+**3. Запустите анализ с API-обогащением.**
+
+```bash
+sentinel analyze \
+  --suricata examples/demo/suricata-eve.json \
+  --zeek-json examples/demo/zeek-conn.json \
+  --zeek-software-json examples/demo/zeek-software.json \
+  --rules config/rules.toml \
+  --output-dir reports \
+  --block-candidate 8.8.8.8 \
+  --output-prefix rivdel-api-demo
+```
+
+В результате будет создан отдельный отчёт:
+
+- `reports/rivdel-api-demo.json`;
+- `reports/rivdel-api-demo.csv`;
+- `reports/rivdel-api-demo-risk.png`.
+
+При включённом Vulners результаты аудита обнаруженного программного обеспечения будут добавлены в JSON-отчёт.
+
+**4. Откройте Web Dashboard.**
+
+```bash
+sentinel web
+```
+
+Перейдите в браузере по адресу `http://127.0.0.1:8765` и выберите отчёт `rivdel-api-demo`.
+
+В Dashboard будут доступны результаты анализа и API-обогащения, включая разделы Vulnerability Intelligence и Vulnerability Assessment.
+
+**Важно:** Web Dashboard отображает уже сформированные отчёты и самостоятельно не запускает API-проверки. Для обновления результатов сначала необходимо повторно выполнить `sentinel analyze`. Для проверки AbuseIPDB и VirusTotal используйте собственные логи с публичными IP-адресами и включёнными соответствующими провайдерами.
+
+---
+
 ## Демонстрационный запуск
 
 В репозитории есть готовый набор синтетических данных. Для него не нужны API-ключи, установленная Suricata или работающий сетевой сенсор.
