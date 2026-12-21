@@ -116,7 +116,7 @@
                             <span class="vuln-status">{{ assessment.get('status', 'unknown')|upper }} · {{ assessment.get('data_completeness', 0)|float * 100 }}% DATA COMPLETENESS</span>
                         </div>
                         <div class="vuln-score">
-                            <strong>{{ "%.0f"|format(assessment.get('risk_score', 0)) }}</strong>
+                            <strong>{{ "%.0f"|format(assessment.get('risk_score')) if assessment.get('risk_score') is not none else '—' }}</strong>
                             <span>/ 100</span>
                             <b class="severity-pill severity-{{ assessment.get('risk_level', 'unknown')|lower }}">{{ assessment.get('risk_level', 'unknown')|upper }}</b>
                         </div>

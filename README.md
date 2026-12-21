@@ -460,6 +460,29 @@ sentinel analyze \
 
 Доступность результатов зависит от корректности ключей, тарифных ограничений и ответов внешних провайдеров. Не передавайте преподавателю или другим лицам свои API-ключи.
 
+### Прямая проверка внешних API
+
+Для проверки интеграций без подготовки логов предусмотрена команда `sentinel api-check`:
+
+```bash
+sentinel api-check \
+  --ip 8.8.8.8 \
+  --software-name "Apache httpd" \
+  --software-version 2.4.49
+```
+
+Параметры:
+
+- `--ip` — IP-адрес для проверки репутации через AbuseIPDB и VirusTotal;
+- `--software-name` — название программного продукта для поиска уязвимостей;
+- `--software-version` — версия программного продукта для сопоставления с Vulners.
+
+Проверяются только включённые в конфигурации провайдеры. Отключённые отмечаются как `SKIPPED`. Команда выводит статусы и доступные метрики проверок, а для Vulners — найденные уязвимости.
+
+`NO_DATA` и `NO_MATCH` являются допустимыми результатами: они не означают ошибку подключения. Статус `UNKNOWN` или ошибка провайдера приводят к ненулевому коду завершения. Если все провайдеры отключены, команда также завершается с ошибкой.
+
+Пример использует публичный IP и Apache httpd 2.4.49. Для проверки собственных систем используйте адреса и версии ПО, на анализ которых у вас есть разрешение.
+
 ---
 
 ## Демонстрационный запуск
@@ -493,6 +516,40 @@ env \
     --output-dir reports \
     --block-candidate 8.8.8.8 \
     --output-prefix rivdel-demo
+```
+
+Для Windows PowerShell используйте:
+
+```powershell
+$previousEnv = @{}
+$envNames = @(
+    "ABUSEIPDB_ENABLED",
+    "VIRUSTOTAL_ENABLED",
+    "VULNERS_ENABLED"
+)
+
+foreach ($name in $envNames) {
+    $previousEnv[$name] = [Environment]::GetEnvironmentVariable($name, "Process")
+    [Environment]::SetEnvironmentVariable($name, "false", "Process")
+}
+
+try {
+    $sentinelArgs = @(
+        "--suricata", "examples/demo/suricata-eve.json",
+        "--zeek-json", "examples/demo/zeek-conn.json",
+        "--zeek-software-json", "examples/demo/zeek-software.json",
+        "--rules", "config/rules.toml",
+        "--output-dir", "reports",
+        "--block-candidate", "8.8.8.8",
+        "--output-prefix", "rivdel-demo"
+    )
+
+    sentinel analyze @sentinelArgs
+} finally {
+    foreach ($name in $envNames) {
+        [Environment]::SetEnvironmentVariable($name, $previousEnv[$name], "Process")
+    }
+}
 ```
 
 В актуальной демонстрации обрабатываются 113 синтетических событий и 5 наблюдений программного обеспечения. Результат включает:
@@ -636,8 +693,8 @@ pip-audit
 Последняя проверка проекта перед публикацией демонстрационных отчётов:
 
 - `ruff check .` — успешно;
-- `ruff format --check .` — успешно;
-- `pytest -q` — 454 теста пройдены.
+- `python -m compileall -q src tests` — успешно;
+- `pytest -q` — 470 тестов пройдены.
 
 ---
 
@@ -668,7 +725,7 @@ pip-audit
 | Обработка ошибок API | Обрабатываются сетевые ошибки, тайм-ауты, некорректные ответы и HTTP 429 |
 | Продолжение при проблемах источников | Ошибки отдельных файлов и источников обрабатываются отдельно |
 | Логирование | Настраивается через `LOG_LEVEL` |
-| Автоматизированные тесты | Pytest; последняя проверка — 463 пройденных теста |
+| Автоматизированные тесты | Pytest; последняя проверка — 470 пройденных тестов |
 
 ---
 
@@ -685,7 +742,7 @@ pip-audit
 - Внешняя отправка уведомлений не реализована.
 - Постоянное хранилище инцидентов и результатов анализа ещё не интегрировано в рабочий pipeline.
 - Web Dashboard отображает существующие отчёты, но не обеспечивает live-мониторинг.
-- В CLI пока нет отдельных параметров для CVSS-порога и выбора формата отчёта.
+- `api-check` проверяет доступность настроенных внешних API, но не заменяет полноценный анализ логов через `sentinel analyze`.
 
 ## Безопасность
 

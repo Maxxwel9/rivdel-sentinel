@@ -383,3 +383,175 @@ def test_parser_rejects_unsupported_report_format():
         )
 
     assert exc_info.value.code == 2
+
+
+# Tests for the external API check command.
+
+
+def test_api_check_parser_accepts_required_arguments():
+    parser = cli.create_parser()
+    args = parser.parse_args(
+        [
+            "api-check",
+            "--ip", "8.8.8.8",
+            "--software-name", "Apache httpd",
+            "--software-version", "2.4.49",
+        ]
+    )
+
+    assert args.command == "api-check"
+    assert args.ip == "8.8.8.8"
+    assert args.software_name == "Apache httpd"
+    assert args.software_version == "2.4.49"
+
+
+def test_api_check_reports_success_skipped_and_closes_clients(
+    monkeypatch,
+    capsys,
+):
+    instances = []
+
+    class FakeThreatClient:
+        def __init__(self, settings):
+            self.closed = False
+            instances.append(self)
+
+        async def check_ip(self, ip):
+            assert ip == "8.8.8.8"
+            return SimpleNamespace(
+                status=cli.ThreatIntelStatus.CHECKED,
+                confidence_score=0,
+                total_reports=12,
+            )
+
+        async def aclose(self):
+            self.closed = True
+
+    class FakeVulnersClient:
+        def __init__(self, settings):
+            self.closed = False
+            instances.append(self)
+
+        async def audit_software(self, observation):
+            assert str(observation.host) == "8.8.8.8"
+            assert observation.name == "Apache httpd"
+            assert observation.version == "2.4.49"
+            return SimpleNamespace(
+                status=cli.VulnerabilityAuditStatus.NO_MATCH,
+                cpe=None,
+                match_confidence=None,
+            )
+
+        async def aclose(self):
+            self.closed = True
+
+    monkeypatch.setattr(cli, "AbuseIPDBClient", FakeThreatClient)
+    monkeypatch.setattr(cli, "VirusTotalClient", FakeThreatClient)
+    monkeypatch.setattr(cli, "VulnersClient", FakeVulnersClient)
+
+    settings = SimpleNamespace(
+        log_level="WARNING",
+        abuseipdb_enabled=True,
+        virustotal_enabled=False,
+        vulners_enabled=True,
+    )
+    args = SimpleNamespace(
+        ip="8.8.8.8",
+        software_name="Apache httpd",
+        software_version="2.4.49",
+    )
+
+    result = asyncio.run(cli._check_external_apis(args, settings))
+    output = capsys.readouterr().out
+
+    assert result == 0, output
+    assert "abuseipdb: CHECKED" in output
+    assert "virustotal: SKIPPED (disabled)" in output
+    assert "vulners: NO_MATCH" in output
+    assert "API check summary: 2 passed, 0 failed" in output
+    assert len(instances) == 2
+    assert all(client.closed for client in instances)
+
+
+def test_api_check_returns_failure_for_unknown_provider_and_closes_clients(
+    monkeypatch,
+    capsys,
+):
+    instances = []
+
+    class FakeThreatClient:
+        def __init__(self, settings):
+            self.closed = False
+            instances.append(self)
+
+        async def check_ip(self, ip):
+            return SimpleNamespace(
+                status=cli.ThreatIntelStatus.UNKNOWN,
+                confidence_score=None,
+                total_reports=None,
+                error_code="provider_error",
+                error_message="Request failed",
+            )
+
+        async def aclose(self):
+            self.closed = True
+
+    class FakeVulnersClient:
+        def __init__(self, settings):
+            self.closed = False
+            instances.append(self)
+
+        async def audit_software(self, observation):
+            return SimpleNamespace(
+                status=cli.VulnerabilityAuditStatus.UNKNOWN,
+                cpe=None,
+                match_confidence=None,
+                error_code="provider_error",
+                error_message="Request failed",
+            )
+
+        async def aclose(self):
+            self.closed = True
+
+    monkeypatch.setattr(cli, "AbuseIPDBClient", FakeThreatClient)
+    monkeypatch.setattr(cli, "VirusTotalClient", FakeThreatClient)
+    monkeypatch.setattr(cli, "VulnersClient", FakeVulnersClient)
+
+    settings = SimpleNamespace(
+        abuseipdb_enabled=True,
+        virustotal_enabled=False,
+        vulners_enabled=True,
+    )
+    args = SimpleNamespace(
+        ip="8.8.8.8",
+        software_name="Apache httpd",
+        software_version="2.4.49",
+    )
+
+    result = asyncio.run(cli._check_external_apis(args, settings))
+    output = capsys.readouterr().out
+
+    assert result == 1
+    assert "abuseipdb: UNKNOWN" in output
+    assert "vulners: UNKNOWN" in output
+    assert "API check summary: 0 passed, 2 failed" in output
+    assert len(instances) == 2
+    assert all(client.closed for client in instances)
+
+
+def test_api_check_fails_when_all_providers_are_disabled(capsys):
+    settings = SimpleNamespace(
+        abuseipdb_enabled=False,
+        virustotal_enabled=False,
+        vulners_enabled=False,
+    )
+    args = SimpleNamespace(
+        ip="8.8.8.8",
+        software_name="Apache httpd",
+        software_version="2.4.49",
+    )
+
+    result = asyncio.run(cli._check_external_apis(args, settings))
+
+    assert result == 1
+    assert "No external API providers are enabled" in capsys.readouterr().out

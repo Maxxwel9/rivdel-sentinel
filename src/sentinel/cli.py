@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import logging
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 from sentinel import __version__
@@ -10,12 +11,15 @@ from sentinel.correlation import CorrelationEngine
 from sentinel.detection import DetectionEngine, RuleRegistry
 from sentinel.incidents import IncidentManager
 from sentinel.ingestion import IngestionResult, ingest_files
+from sentinel.models.software import SoftwareObservation
 from sentinel.pipeline import AnalysisPipeline, PipelineResult
 from sentinel.reporting import ReportingEngine
 from sentinel.response import ResponseEngine
 from sentinel.risk import RiskEngine, ThreatIntelAnalyzer
 from sentinel.threat_intel import AbuseIPDBClient, VirusTotalClient
+from sentinel.threat_intel.models import ThreatIntelStatus
 from sentinel.vulnerability_intel.analyzer import VulnerabilityAnalyzer
+from sentinel.vulnerability_intel.models import VulnerabilityAuditStatus
 from sentinel.vulnerability_intel.vulners import VulnersClient
 
 logger = logging.getLogger("sentinel")
@@ -138,6 +142,26 @@ def create_parser() -> argparse.ArgumentParser:
         help="Dashboard port (default: 8765)",
     )
 
+    api_parser = subparsers.add_parser(
+        "api-check",
+        help="Check configured external threat intelligence APIs",
+    )
+    api_parser.add_argument(
+        "--ip",
+        required=True,
+        help="IP address to check with AbuseIPDB and VirusTotal",
+    )
+    api_parser.add_argument(
+        "--software-name",
+        required=True,
+        help="Software name to audit with Vulners",
+    )
+    api_parser.add_argument(
+        "--software-version",
+        required=True,
+        help="Software version to audit with Vulners",
+    )
+
     return parser
 
 
@@ -146,6 +170,138 @@ def _configure_logging(settings: Settings) -> None:
         level=settings.log_level,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
+
+
+
+async def _check_external_apis(args: argparse.Namespace, settings: Settings) -> int:
+    clients = {}
+    results = []
+    failures = 0
+
+    try:
+        if getattr(settings, "abuseipdb_enabled", False):
+            clients["abuseipdb"] = AbuseIPDBClient(settings)
+
+        if getattr(settings, "virustotal_enabled", False):
+            clients["virustotal"] = VirusTotalClient(settings)
+
+        if getattr(settings, "vulners_enabled", False):
+            clients["vulners"] = VulnersClient(settings)
+
+        if not clients:
+            print("No external API providers are enabled in configuration.")
+            return 1
+
+        print("RivDel Sentinel — external API check")
+        print(f"IP address: {args.ip}")
+        print(f"Software: {args.software_name} {args.software_version}")
+        print()
+
+        for name in ("abuseipdb", "virustotal"):
+            client = clients.get(name)
+            if client is None:
+                print(f"{name}: SKIPPED (disabled)")
+                continue
+
+            try:
+                result = await client.check_ip(args.ip)
+                status = result.status
+                print(f"{name}: {status.value.upper()}")
+
+                if status == ThreatIntelStatus.CHECKED:
+                    print(f"  Confidence: {result.confidence_score}")
+                    if result.total_reports is not None:
+                        print(f"  Reports: {result.total_reports}")
+                elif status == ThreatIntelStatus.UNKNOWN:
+                    print(f"  Error: {result.error_code or 'unknown'}")
+                    if result.error_message:
+                        print(f"  Details: {result.error_message}")
+
+                failed = status == ThreatIntelStatus.UNKNOWN
+            except Exception as exc:
+                print(f"{name}: ERROR ({type(exc).__name__})")
+                failed = True
+
+            results.append((name, not failed))
+            failures += int(failed)
+
+        vulners = clients.get("vulners")
+        if vulners is None:
+            print("vulners: SKIPPED (disabled)")
+        else:
+            observation = SoftwareObservation(
+                observed_at=datetime.now(UTC),
+                host=args.ip,
+                software_type="application",
+                name=args.software_name,
+                version=args.software_version,
+                sensor="api-check",
+            )
+
+            try:
+                result = await vulners.audit_software(observation)
+                status = result.status
+                print(f"vulners: {status.value.upper()}")
+
+                if result.cpe:
+                    print(f"  CPE: {result.cpe}")
+                if result.match_confidence is not None:
+                    print(f"  Match confidence: {result.match_confidence}%")
+
+                if status == VulnerabilityAuditStatus.CHECKED:
+                    vulnerabilities = result.vulnerabilities
+                    print(f"  Vulnerabilities found: {len(vulnerabilities)}")
+
+                    ranked = sorted(
+                        vulnerabilities,
+                        key=lambda item: (
+                            item.cvss_score is not None,
+                            item.cvss_score or 0,
+                        ),
+                        reverse=True,
+                    )
+                    for item in ranked[:5]:
+                        score = (
+                            f"CVSS {item.cvss_score:.1f}"
+                            if item.cvss_score is not None
+                            else "CVSS n/a"
+                        )
+                        print(f"  - {item.vulnerability_id}: {score}")
+                elif status == VulnerabilityAuditStatus.UNKNOWN:
+                    print(f"  Error: {result.error_code or 'unknown'}")
+                    if result.error_message:
+                        print(f"  Details: {result.error_message}")
+
+                failed = status == VulnerabilityAuditStatus.UNKNOWN
+            except Exception as exc:
+                print(f"vulners: ERROR ({type(exc).__name__})")
+                failed = True
+
+            results.append(("vulners", not failed))
+            failures += int(failed)
+
+    finally:
+        close_results = await asyncio.gather(
+            *(client.aclose() for client in clients.values()),
+            return_exceptions=True,
+        )
+        for name, result in zip(clients, close_results, strict=True):
+            if isinstance(result, BaseException):
+                logger.warning(
+                    "Failed to close %s client (%s)",
+                    name,
+                    type(result).__name__,
+                )
+
+    passed = sum(success for _, success in results)
+    print()
+    print(f"API check summary: {passed} passed, {failures} failed")
+    return 1 if failures else 0
+
+
+def _run_api_check(args: argparse.Namespace, settings: Settings) -> int:
+    _configure_logging(settings)
+    return asyncio.run(_check_external_apis(args, settings))
 
 
 def _build_pipeline(
@@ -423,6 +579,14 @@ def main() -> int:
             return 0
         except Exception as exc:
             print(f"Configuration error: {exc}", file=sys.stderr)
+            return 1
+
+    if args.command == "api-check":
+        try:
+            settings = get_settings()
+            return _run_api_check(args, settings)
+        except Exception as exc:
+            print(f"API check configuration error: {type(exc).__name__}", file=sys.stderr)
             return 1
 
     if args.command == "web":
