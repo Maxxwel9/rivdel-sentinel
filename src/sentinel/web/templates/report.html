@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>RivDel Sentinel — {{ report_name }}</title>
-    <link rel="stylesheet" href="{{ url_for('static', path='/dashboard.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', path='/dashboard.css') }}?v=20261221-3">
 </head>
 <body>
 <div class="app-shell">
@@ -72,6 +72,249 @@
                 <div class="stat-value">{{ summary.get('incident_count', 0) }}</div>
                 <div class="stat-caption">Recorded incidents</div>
             </article>
+        </section>
+
+        {% set audits = report.get('vulnerability_audits', []) %}
+        {% set assessments = report.get('vulnerability_assessments', []) %}
+        {% set inventory = report.get('software_inventory', []) %}
+        {% set ns = namespace(total=0) %}
+        {% for audit in audits %}
+            {% for vuln in audit.get('vulnerabilities', []) %}
+                {% set ns.total = ns.total + 1 %}
+            {% endfor %}
+        {% endfor %}
+
+        {% if audits or assessments or inventory %}
+        <section class="content-panel vulnerability-panel">
+            <div class="panel-heading">
+                <div>
+                    <div class="eyebrow">VULNERABILITY INTELLIGENCE / VULNERS</div>
+                    <h2>Vulnerability Assessment</h2>
+                </div>
+                <span class="count-label">{{ ns.total }} VULNERABILITY RECORDS</span>
+            </div>
+
+            {% if assessments %}
+                {% for assessment in assessments %}
+                {% set host_ns = namespace(total=0, critical=0, high=0, medium=0, low=0, unknown=0) %}
+                {% for audit in audits if audit.get('host')|string == assessment.get('host')|string %}
+                    {% for vuln in audit.get('vulnerabilities', []) %}
+                        {% set host_ns.total = host_ns.total + 1 %}
+                        {% set severity = (vuln.get('severity') or 'unknown')|lower %}
+                        {% if severity == 'critical' %}{% set host_ns.critical = host_ns.critical + 1 %}
+                        {% elif severity == 'high' %}{% set host_ns.high = host_ns.high + 1 %}
+                        {% elif severity == 'medium' %}{% set host_ns.medium = host_ns.medium + 1 %}
+                        {% elif severity == 'low' %}{% set host_ns.low = host_ns.low + 1 %}
+                        {% else %}{% set host_ns.unknown = host_ns.unknown + 1 %}{% endif %}
+                    {% endfor %}
+                {% endfor %}
+                <div class="vuln-host-card">
+                    <div class="vuln-host-main">
+                        <div>
+                            <div class="eyebrow">HOST ASSESSMENT</div>
+                            <div class="vuln-host-address">{{ assessment.get('host', 'Unknown host') }}</div>
+                            <span class="vuln-status">{{ assessment.get('status', 'unknown')|upper }} · {{ assessment.get('data_completeness', 0)|float * 100 }}% DATA COMPLETENESS</span>
+                        </div>
+                        <div class="vuln-score">
+                            <strong>{{ "%.0f"|format(assessment.get('risk_score', 0)) }}</strong>
+                            <span>/ 100</span>
+                            <b class="severity-pill severity-{{ assessment.get('risk_level', 'unknown')|lower }}">{{ assessment.get('risk_level', 'unknown')|upper }}</b>
+                        </div>
+                    </div>
+                    <div class="vuln-metrics">
+                        <div><strong>{{ assessment.get('vulnerability_count', 0) }}</strong><span>VULNERABILITIES</span></div>
+                        <div><strong>{{ assessment.get('unique_vulnerability_count', 0) }}</strong><span>UNIQUE IDS</span></div>
+                        <div><strong>{{ assessment.get('max_cvss_score') if assessment.get('max_cvss_score') is not none else '—' }}</strong><span>MAX CVSS</span></div>
+                        <div><strong>{{ assessment.get('checked_software_count', 0) }}/{{ assessment.get('software_observations_count', 0) }}</strong><span>SOFTWARE CHECKED</span></div>
+                    </div>
+                    <div class="vuln-severity">
+                        {% for label, count, cls in [('CRITICAL', host_ns.critical, 'critical'), ('HIGH', host_ns.high, 'high'), ('MEDIUM', host_ns.medium, 'medium'), ('LOW', host_ns.low, 'low'), ('UNKNOWN', host_ns.unknown, 'unknown')] %}
+                        {% if count > 0 %}
+                        <div class="vuln-severity-item">
+                            <span class="severity-pill severity-{{ cls }}">{{ label }}</span>
+                            <strong>{{ count }}</strong>
+                        </div>
+                        {% endif %}
+                        {% endfor %}
+                    </div>
+                    <div class="vuln-severity-bar">
+                        {% if host_ns.total > 0 %}
+                        {% for count, cls in [(host_ns.critical, 'critical'), (host_ns.high, 'high'), (host_ns.medium, 'medium'), (host_ns.low, 'low'), (host_ns.unknown, 'unknown')] %}
+                            {% if count > 0 %}<span class="severity-segment severity-segment-{{ cls }}" style="width: {{ count / host_ns.total * 100 }}%"></span>{% endif %}
+                        {% endfor %}
+                        {% endif %}
+                    </div>
+                    <p class="vuln-disclaimer">Risk score is calculated by {{ assessment.get('formula_version', 'the configured assessment formula') }}. Results represent intelligence matches and require validation against the installed package, distribution and build.</p>
+                </div>
+                {% endfor %}
+            {% endif %}
+
+            {% if inventory %}
+            <h3 class="vuln-section-title">Software Inventory</h3>
+            <div class="vuln-table-wrap">
+                <table class="vuln-table">
+                    <thead><tr><th>HOST</th><th>SOFTWARE</th><th>VERSION</th><th>TYPE</th><th>PORT</th><th>SENSOR</th></tr></thead>
+                    <tbody>
+                    {% for software in inventory %}
+                    <tr>
+                        <td class="mono">{{ software.get('host', '—') }}</td>
+                        <td><strong>{{ software.get('name', 'Unknown') }}</strong></td>
+                        <td class="mono">{{ software.get('version', '—') }}</td>
+                        <td>{{ software.get('software_type', '—') }}</td>
+                        <td class="mono">{{ software.get('host_port') if software.get('host_port') is not none else '—' }}</td>
+                        <td>{{ software.get('sensor', '—') }}</td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% endif %}
+
+            {% if audits %}
+            <h3 class="vuln-section-title">Vulnerability Details</h3>
+            {% for audit in audits %}
+            <div class="audit-meta">
+                <div><strong>{{ audit.get('software_name', 'Unknown') }} {{ audit.get('software_version', '') }}</strong><span>{{ audit.get('host', 'Unknown host') }} · {{ audit.get('provider', 'Unknown provider')|upper }} · {{ audit.get('status', 'unknown')|upper }}</span></div>
+                <div class="audit-confidence">CPE MATCH <strong>{{ audit.get('match_confidence') if audit.get('match_confidence') is not none else '—' }}{% if audit.get('match_confidence') is not none %}%{% endif %}</strong></div>
+            </div>
+            {% if audit.get('cpe') %}<div class="cpe-line"><span>CPE</span><code>{{ audit.get('cpe') }}</code></div>{% endif %}
+            <div class="vuln-table-wrap">
+                <table class="vuln-table vuln-details-table">
+                    <thead><tr><th>VULNERABILITY</th><th>CVSS</th><th>SEVERITY</th><th>FIXED VERSION</th><th>DETAILS</th></tr></thead>
+                    <tbody>
+                    {% for vuln in audit.get('vulnerabilities', [])|sort(attribute='cvss_score', reverse=true) %}
+                    {% set severity = (vuln.get('severity') or 'unknown')|lower %}
+                    <tr>
+                        <td>
+                            <strong class="mono">{{ vuln.get('vulnerability_id', 'Unknown ID') }}</strong>
+                            <small>{{ vuln.get('title') or 'No title provided by source' }}</small>
+                        </td>
+                        <td class="cvss-value">{{ vuln.get('cvss_score') if vuln.get('cvss_score') is not none else '—' }}</td>
+                        <td><span class="severity-pill severity-{{ severity }}">{{ severity|upper }}</span></td>
+                        <td class="mono">{{ vuln.get('fixed_version') or '—' }}</td>
+                        <td>
+                            <details class="vuln-evidence">
+                                <summary>Inspect</summary>
+                                <div class="evidence-content">
+                                    {% if vuln.get('cvss_vector') %}<p><b>CVSS vector</b><code>{{ vuln.get('cvss_vector') }}</code></p>{% endif %}
+                                    {% set evidence = vuln.get('evidence') or {} %}
+                                    {% set metrics = evidence.get('metrics') or {} %}
+                                    {% if metrics.get('epss') %}
+                                    <p><b>EPSS</b></p>
+                                    {% for epss in metrics.get('epss', []) %}
+                                    <p class="mono">Score: {{ epss.get('epss', '—') }} · Percentile: {{ epss.get('percentile', '—') }} · Date: {{ epss.get('date', '—') }}</p>
+                                    {% endfor %}
+                                    {% endif %}
+                                    {% set exploitation = evidence.get('exploitation') or {} %}
+                                    <p><b>Wild exploitation:</b> {{ 'Yes' if exploitation.get('wildExploited') else 'No / not reported' }}</p>
+                                    {% if evidence.get('reasons') %}<p><b>Matching criteria</b></p><pre>{{ evidence.get('reasons')|tojson(indent=2) }}</pre>{% endif %}
+                                    {% if vuln.get('description') %}<p><b>Description</b>{{ vuln.get('description') }}</p>{% endif %}
+                                    {% set advisory_url = vuln.get('href') or '' %}
+                                    {% set advisory_url_is_safe = advisory_url is string and advisory_url[:8]|lower == 'https://' %}
+                                    {% if advisory_url_is_safe %}<p><a class="source-link" href="{{ advisory_url }}" target="_blank" rel="noopener noreferrer">Open source advisory ↗</a></p>{% endif %}
+                                    {% if not vuln.get('cvss_vector') and not metrics.get('epss') and not evidence.get('reasons') and not vuln.get('description') and not advisory_url_is_safe %}
+                                    <p class="muted">No additional evidence supplied for this record.</p>
+                                    {% endif %}
+                                </div>
+                            </details>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% endfor %}
+            {% endif %}
+        </section>
+        {% endif %}
+
+        {% set ti = threat_intel_summary %}
+        <section class="content-panel threat-intel-panel">
+            <div class="panel-heading">
+                <div>
+                    <div class="eyebrow">IP REPUTATION / EXTERNAL SOURCES</div>
+                    <h2>Threat Intelligence</h2>
+                </div>
+                <span class="count-label">{{ ti.provider_count }} PROVIDER(S)</span>
+            </div>
+
+            <div class="threat-intel-metrics">
+                <div><strong>{{ ti.ip_count }}</strong><span>UNIQUE IP ADDRESSES</span></div>
+                <div><strong>{{ ti.provider_count }}</strong><span>PROVIDERS</span></div>
+                <div><strong>{{ ti.successful_checks }}</strong><span>SUCCESSFUL CHECKS</span></div>
+                <div><strong>{{ ti.failed_checks }}</strong><span>FAILED CHECKS</span></div>
+            </div>
+
+            {% if ti.results %}
+            <div class="threat-intel-table-wrap">
+                <table class="threat-intel-table">
+                    <thead>
+                        <tr>
+                            <th>IP ADDRESS</th>
+                            {% for provider in ti.providers %}
+                            <th>{{ provider|upper }}</th>
+                            {% endfor %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for ip_address, ip_results in ti.results|groupby('ip_address') %}
+                        <tr>
+                            <td class="threat-intel-ip"><strong>{{ ip_address }}</strong></td>
+                            {% for provider in ti.providers %}
+                            {% set matches = ip_results|selectattr('provider', 'equalto', provider)|list %}
+                            {% set result = matches[0] if matches else none %}
+                            <td>
+                                {% if result %}
+                                {% set status = result.get('status', 'unknown')|lower %}
+                                {% set evidence = result.get('evidence') or {} %}
+                                <div class="threat-intel-result">
+                                    <span class="threat-intel-status threat-intel-status-{{ status }}">{{ status|replace('_', ' ')|upper }}</span>
+                                    <div class="threat-intel-score">
+                                        {% if result.get('confidence_score') is not none %}
+                                            {{ result.get('confidence_score') }}/100
+                                        {% else %}
+                                            Score unavailable
+                                        {% endif %}
+                                    </div>
+                                    {% if result.get('total_reports') is not none %}
+                                    <div class="threat-intel-detail">Reports: {{ result.get('total_reports') }}</div>
+                                    {% endif %}
+                                    {% if evidence.get('last_analysis_stats') %}
+                                    {% set stats = evidence.get('last_analysis_stats') %}
+                                    <div class="threat-intel-detail">
+                                        Detections: {{ stats.get('malicious', 0) }} malicious /
+                                        {{ stats.get('suspicious', 0) }} suspicious
+                                    </div>
+                                    {% endif %}
+                                    {% if result.get('checked_at') %}
+                                    <div class="threat-intel-time">{{ result.get('checked_at') }}</div>
+                                    {% endif %}
+                                    <details class="threat-intel-evidence">
+                                        <summary>Evidence</summary>
+                                        <pre>{{ evidence|tojson(indent=2) }}</pre>
+                                    </details>
+                                </div>
+                                {% else %}
+                                <span class="muted">No result</span>
+                                {% endif %}
+                            </td>
+                            {% endfor %}
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <p class="threat-intel-disclaimer">
+                Provider scores and detections are intelligence signals, not probabilities
+                of maliciousness or guarantees of safety. Missing results do not imply
+                that an IP address is safe.
+            </p>
+            {% else %}
+            <div class="empty-state threat-intel-empty">
+                <h3>No threat intelligence results</h3>
+                <p>No usable provider results were recorded in this report.</p>
+            </div>
+            {% endif %}
         </section>
 
         <section class="content-panel">

@@ -64,6 +64,88 @@ def _risk_distribution(activities: list[dict[str, Any]]) -> dict[str, int]:
     return distribution
 
 
+
+def _threat_intel_summary(activities: list[dict[str, Any]]) -> dict[str, Any]:
+    """Aggregate threat intelligence results by provider and IP address."""
+
+    unique_results: dict[tuple[str, str], dict[str, Any]] = {}
+
+    for item in activities:
+        if not isinstance(item, dict):
+            continue
+
+        factor = item.get("threat_intel_factor")
+        if not isinstance(factor, dict):
+            continue
+
+        evidence = factor.get("evidence")
+        if not isinstance(evidence, dict):
+            continue
+
+        providers = evidence.get("providers")
+        if not isinstance(providers, dict):
+            continue
+
+        for provider_name, provider_data in providers.items():
+            if not isinstance(provider_name, str) or not isinstance(provider_data, dict):
+                continue
+
+            provider_results = provider_data.get("results")
+            if not isinstance(provider_results, list):
+                continue
+
+            for result in provider_results:
+                if not isinstance(result, dict):
+                    continue
+
+                ip_address = result.get("ip_address")
+                if not isinstance(ip_address, str) or not ip_address:
+                    continue
+
+                provider = result.get("provider")
+                if not isinstance(provider, str) or not provider:
+                    provider = provider_name
+
+                key = (provider, ip_address)
+                previous = unique_results.get(key)
+
+                if previous is None or str(result.get("checked_at", "")) > str(
+                    previous.get("checked_at", "")
+                ):
+                    unique_results[key] = result
+
+    results = sorted(
+        unique_results.values(),
+        key=lambda result: (
+            str(result.get("ip_address", "")),
+            str(result.get("provider", "")),
+        ),
+    )
+    providers = sorted({
+        str(result["provider"])
+        for result in results
+        if isinstance(result.get("provider"), str)
+    })
+    ip_addresses = {
+        result["ip_address"]
+        for result in results
+        if isinstance(result.get("ip_address"), str)
+    }
+
+    return {
+        "ip_count": len(ip_addresses),
+        "provider_count": len(providers),
+        "providers": providers,
+        "successful_checks": sum(
+            result.get("status") in {"checked", "no_data"} for result in results
+        ),
+        "failed_checks": sum(
+            result.get("status") == "unknown" for result in results
+        ),
+        "results": results,
+    }
+
+
 def create_app(reports_dir: Path | None = None) -> FastAPI:
     """Create a dashboard application."""
 
@@ -166,6 +248,7 @@ def create_app(reports_dir: Path | None = None) -> FastAPI:
                 "summary": payload["summary"],
                 "activities": activities,
                 "risk_distribution": _risk_distribution(activities),
+                "threat_intel_summary": _threat_intel_summary(activities),
             },
         )
 

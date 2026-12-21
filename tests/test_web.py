@@ -4,7 +4,11 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from sentinel.web.app import _get_report_name, create_app
+from sentinel.web.app import (
+    _get_report_name,
+    _threat_intel_summary,
+    create_app,
+)
 
 
 @pytest.fixture
@@ -110,6 +114,224 @@ def test_report_detail_renders_activities(client, reports_dir):
     assert "HIGH" in response.text
     assert "Risk distribution" in response.text
     assert "Threat intelligence" in response.text
+
+
+
+def test_threat_intel_summary_deduplicates_provider_ip_results():
+    def make_result(provider, ip_address, status, checked_at):
+        return {
+            "provider": provider,
+            "ip_address": ip_address,
+            "status": status,
+            "checked_at": checked_at,
+            "confidence_score": 0,
+            "evidence": {"source": provider},
+        }
+
+    abuse_old = make_result(
+        "abuseipdb", "1.1.1.1", "checked", "2026-12-21T10:00:00Z"
+    )
+    abuse_new = make_result(
+        "abuseipdb", "1.1.1.1", "checked", "2026-12-21T11:00:00Z"
+    )
+    vt_result = make_result(
+        "virustotal", "1.1.1.1", "checked", "2026-12-21T10:00:01Z"
+    )
+    failed_result = make_result(
+        "abuseipdb", "8.8.8.8", "unknown", "2026-12-21T10:00:02Z"
+    )
+
+    activities = [
+        {
+            "threat_intel_factor": {
+                "evidence": {
+                    "providers": {
+                        "abuseipdb": {"results": [abuse_old, failed_result]},
+                        "virustotal": {"results": [vt_result]},
+                    }
+                }
+            }
+        },
+        {
+            "threat_intel_factor": {
+                "evidence": {
+                    "providers": {
+                        "abuseipdb": {"results": [abuse_new]},
+                        "virustotal": {"results": [vt_result]},
+                    }
+                }
+            }
+        },
+    ]
+
+    summary = _threat_intel_summary(activities)
+
+    assert summary["ip_count"] == 2
+    assert summary["provider_count"] == 2
+    assert summary["providers"] == ["abuseipdb", "virustotal"]
+    assert summary["successful_checks"] == 2
+    assert summary["failed_checks"] == 1
+    assert len(summary["results"]) == 3
+
+    selected_abuse = next(
+        result
+        for result in summary["results"]
+        if result["provider"] == "abuseipdb"
+        and result["ip_address"] == "1.1.1.1"
+    )
+    assert selected_abuse["checked_at"] == "2026-12-21T11:00:00Z"
+
+
+def test_threat_intel_summary_handles_missing_or_invalid_evidence():
+    activities = [
+        {},
+        {"threat_intel_factor": {"evidence": {}}},
+        {"threat_intel_factor": {"evidence": {"providers": []}}},
+        None,
+    ]
+
+    summary = _threat_intel_summary(activities)
+
+    assert summary == {
+        "ip_count": 0,
+        "provider_count": 0,
+        "providers": [],
+        "successful_checks": 0,
+        "failed_checks": 0,
+        "results": [],
+    }
+
+
+
+def test_vulnerability_report_separates_hosts_and_rejects_unsafe_urls(
+    client, reports_dir
+):
+    report = make_report()
+    report["vulnerability_assessments"] = [
+        {
+            "host": "192.0.2.10",
+            "status": "complete",
+            "risk_score": 90,
+            "risk_level": "critical",
+            "data_completeness": 1.0,
+            "vulnerability_count": 1,
+            "unique_vulnerability_count": 1,
+            "max_cvss_score": 9.0,
+            "checked_software_count": 1,
+            "software_observations_count": 1,
+        },
+        {
+            "host": "192.0.2.20",
+            "status": "complete",
+            "risk_score": 80,
+            "risk_level": "high",
+            "data_completeness": 1.0,
+            "vulnerability_count": 1,
+            "unique_vulnerability_count": 1,
+            "max_cvss_score": 8.0,
+            "checked_software_count": 1,
+            "software_observations_count": 1,
+        },
+    ]
+    report["vulnerability_audits"] = [
+        {
+            "host": "192.0.2.10",
+            "software_name": "nginx",
+            "software_version": "1.24.0",
+            "provider": "vulners",
+            "status": "checked",
+            "match_confidence": 98,
+            "vulnerabilities": [
+                {
+                    "vulnerability_id": "CVE-2026-0001",
+                    "severity": "critical",
+                    "cvss_score": 9.0,
+                    "href": "javascript:alert(1)",
+                    "evidence": {},
+                }
+            ],
+        },
+        {
+            "host": "192.0.2.20",
+            "software_name": "apache",
+            "software_version": "2.4.0",
+            "provider": "vulners",
+            "status": "checked",
+            "match_confidence": 95,
+            "vulnerabilities": [
+                {
+                    "vulnerability_id": "CVE-2026-0002",
+                    "severity": "high",
+                    "cvss_score": 8.0,
+                    "href": "https://example.com/advisory",
+                    "evidence": {},
+                }
+            ],
+        },
+    ]
+
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    (reports_dir / "sample.json").write_text(
+        json.dumps(report), encoding="utf-8"
+    )
+
+    response = client.get("/reports/sample")
+
+    assert response.status_code == 200
+    assert "javascript:alert(1)" not in response.text
+    assert 'href="https://example.com/advisory"' in response.text
+    assert "No additional evidence supplied for this record." in response.text
+
+    from html.parser import HTMLParser
+
+    class HostCardParser(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.cards = []
+            self.depth = 0
+            self.current = None
+
+        def handle_starttag(self, tag, attrs):
+            attrs = dict(attrs)
+            classes = attrs.get("class", "").split()
+
+            if self.current is None and "vuln-host-card" in classes:
+                self.current = []
+                self.depth = 1
+                return
+
+            if self.current is not None:
+                self.current.append(self.get_starttag_text())
+                if tag not in {"area", "base", "br", "col", "embed", "hr",
+                               "img", "input", "link", "meta", "param",
+                               "source", "track", "wbr"}:
+                    self.depth += 1
+
+        def handle_endtag(self, tag):
+            if self.current is None:
+                return
+
+            self.depth -= 1
+            if self.depth == 0:
+                self.cards.append("".join(self.current))
+                self.current = None
+            else:
+                self.current.append(f"</{tag}>")
+
+        def handle_data(self, data):
+            if self.current is not None:
+                self.current.append(data)
+
+    parser = HostCardParser()
+    parser.feed(response.text)
+
+    assert len(parser.cards) == 2
+
+    first_card, second_card = parser.cards
+    assert "severity-critical" in first_card
+    assert "severity-high" not in first_card
+    assert "severity-high" in second_card
+    assert "severity-critical" not in second_card
 
 
 def test_report_detail_returns_404_for_missing_report(client):
